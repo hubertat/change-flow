@@ -102,7 +102,7 @@ rex window close "$window"                    # once the round is checked
 
 ```sh
 pane=$(herdr pane split --current --direction right --cwd "$PWD" --no-focus | jq -er '.result.pane.pane_id')
-herdr agent start chg012-review-r2 --kind codex --pane "$pane" -- -m <reviewer-model>
+herdr agent start chg012-review-r2 --kind codex --pane "$pane" -- -m <reviewer-model> -c model_reasoning_effort=high
 herdr agent prompt chg012-review-r2 "Read and carry out the task in $brief" --wait --timeout 1200000
 herdr agent read chg012-review-r2 --source recent-unwrapped --lines 120
 herdr pane close "$pane"                      # once the round is checked
@@ -112,6 +112,7 @@ herdr pane close "$pane"                      # once the round is checked
 - A `blocked` state means the agent is showing a question or an approval prompt. Read it. Answer only prompts that are clearly inside what the user authorized, and ask the user about anything else.
 - `agent_not_ready` at startup usually means an update or folder-trust dialog. Read the pane before prompting.
 - A timeout or `agent_prompt_stalled` does not prove that the prompt was lost. Read the pane before sending it again.
+- `herdr agent start --kind` accepts only the agent kinds herdr recognizes; `herdr agent` lists them. Mistral Vibe is not among them at the time of writing. Run such a tool as an ordinary command in its own pane, preferably headless (`herdr pane run "$pane" "vibe --prompt-file $brief"`), and follow it with `herdr pane wait-output` and `herdr pane read`. herdr reports no agent state for it.
 
 ## Built-in subagents and other tools
 
@@ -130,7 +131,7 @@ Trust the repository, not the agent's last message:
 
 ## Stopping
 
-- No blocking finding remains: the planner sets `Ready for approval`, and the orchestrator presents the approval request (section 6).
+- No blocking review finding and no blocking open topic remains, or the remaining ones fall outside an explicitly proposed partial scope: the planner sets `Ready for approval`, and the orchestrator presents the approval request (section 6). Blocking user-owned questions go to the user first.
 - Not converging, or the agreed round limit reached: stop and ask the user, as section 9 describes.
 - A usage limit: report it with the reset time and wait. Do not switch to another model without telling the user.
 - The user says stop: start nothing new, report where each session stands, and close what you opened once its output has been read.

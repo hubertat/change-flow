@@ -11,7 +11,7 @@ Sections 1, 2 and 8 apply to every session. Then read by role:
 | Planner | 3, 4, 5, 6 |
 | Reviewer | 4, 5 |
 | Implementer | 6, 7 |
-| Orchestrator | 5, 6, 9 |
+| Orchestrator | 3, 5, 6, 9 |
 
 Read `change-flow/multi-repo.md` as well when the change spans repositories or reaches you as a handoff. Read section 9 and `change-flow/orchestration.md` before suggesting or running an orchestrated cycle. Start files from `change-flow/templates/`; do not write their structure from memory.
 
@@ -320,7 +320,7 @@ A tool's tiers follow its own model list and pricing. When the tier of a model i
 - It never reviews a plan it wrote, and never lets a reviewer continue or inherit the planner's conversation.
 - It starts a reviewer only on a committed revision, after checking the commit, and starts a new reviewer for every round.
 - It checks each result in the repository rather than trusting the agent's report, including the model that actually ran. A round that ran on the planner's model does not count as a review.
-- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval, or to keep cycling.
+- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
 - It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It closes the tabs, panes and sessions it opened when their output is no longer needed.
 
 `change-flow/orchestration.md` gives the roles, briefs, commands for each tool and the checks after every run.
