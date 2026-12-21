@@ -4,7 +4,7 @@ Revision: r1
 Approved: None
 Related: None
 Blocked on: None
-Planner: ...
+Planner: <agent tool, model, effort>
 
 ## Understanding and intended outcome
 <!-- Name the source of the request: input.md, or the conversation and its date.
