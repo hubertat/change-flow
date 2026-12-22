@@ -1,6 +1,6 @@
 # Change Flow
 
-Version: 1.2.0 · 2026-12-21
+Version: 1.2.0 · 2026-12-22
 
 ## How to read this
 
@@ -278,7 +278,7 @@ An orchestrator is an agent session that runs the cycles of this workflow for th
 
 ### Suggestion and consent
 
-The agent SHOULD suggest orchestration when it would spare the user from relaying work between sessions: at the latest when a plan revision is first ready for review, and in the approval request if implementation has not been covered. The suggestion names the orchestration tool, the agent tools, models and effort it proposes for each role, the phases it would cover, when it would stop, and the expected time and usage where known.
+The agent SHOULD suggest orchestration when it would spare the user from relaying work between sessions: at the latest when a plan revision is first ready for review, and in the approval request if implementation has not been covered. The suggestion names the orchestration tool, the agent tools, models and effort it proposes for each role, the phases it would cover, when it would stop, including a limit on review rounds (four unless the user chooses otherwise), and the expected time and usage where known.
 
 The agent MUST NOT start orchestrated sessions until the user clearly asks for it, either in the request itself ("plan CHG-012 and run the review loop in Rex") or by confirming the suggestion. Silence, an agent recommendation and a general expression of interest are not consent. Consent covers the phases and the tool the user agreed to: orchestrating another phase needs its own confirmation, which MAY be asked in the same message as the approval request. Consent lasts for the conversation in which it was given; a resumed session asks again unless the user's request says to continue. It is not a plan decision and needs no decision ID. The user MAY stop orchestration at any time.
 
@@ -316,12 +316,12 @@ A tool's tiers follow its own model list and pricing. When the tier of a model i
 
 ### The orchestrator's limits
 
-- The orchestrator talks to the user. It relays blocking questions, findings and approval requests, and records the user's decisions. User-owned topics, approvals, acceptance and review waivers stay with the user; neither the orchestrator nor a session it started decides them.
+- The orchestrator talks to the user. It relays blocking questions, findings and approval requests, and records and commits the user's decisions and the status changes that follow from them. User-owned topics, approvals, acceptance and review waivers stay with the user; neither the orchestrator nor a session it started decides them.
 - It never reviews a plan it wrote, and never lets a reviewer continue or inherit the planner's conversation.
 - It starts a reviewer only on a committed revision, after checking the commit, and starts a new reviewer for every round.
 - It checks each result in the repository rather than trusting the agent's report, including the model that actually ran. A round that ran on the planner's model does not count as a review.
-- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
-- It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It closes the tabs, panes and sessions it opened when their output is no longer needed.
+- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It does the same when the agreed limit on review rounds is reached with blocking findings left. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
+- It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It keeps the tabs and panes it opens few and grouped by task, and closes them and their sessions when they are no longer needed, keeping only those it can reuse soon.
 
 `change-flow/orchestration.md` gives the roles, briefs, commands for each tool and the checks after every run.
 

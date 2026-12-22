@@ -6,13 +6,15 @@ Companion to `change-flow.md`, which still applies in full; its section 9 holds 
 
 | Role | Session | Writes |
 | --- | --- | --- |
-| Orchestrator | The session the user is talking to | User decisions and approvals in `review.md`, and the `Approved` header line (sections 3 and 6); briefs outside the repository. Never reviews; plans only when it is also the planner. |
-| Planner | Long-lived, or one run per round | `plan.md`, dispositions in `review.md`, plan commits. |
+| Orchestrator | The session the user is talking to | User decisions and approvals in `review.md`; the `Approved` header line, and `Status` from `Approved` onward (sections 3 and 6); the commits that hold them; briefs outside the repository. Never reviews; plans only when it is also the planner. |
+| Planner | Long-lived, or one run per round | `plan.md`, with `Status` up to `Ready for approval`; dispositions in `review.md`; plan commits. |
 | Reviewer | A new session for every round, on a different model from the planner | One review round in `review.md`, left uncommitted, or returned as text. |
 | Implementer | One per repository or step | Code, tests, progress in `implementation.md`. |
 | Code reviewer (optional) | A new session, on a different model from the implementer | Findings returned as text. |
 
 The orchestrator MAY act as planner itself. It then never reviews, and every reviewer runs a different model from it. The loop runs one session at a time per record file, so two sessions never write the same file at once (section 8).
+
+After the user approves, the orchestrator records the decision, sets `Approved` and `Status: Approved`, and commits them to the default branch (section 2) before it starts an implementer. It sets and commits `Implementing` when the work starts and `Ready for acceptance` when the results are documented and checked. `Complete` follows the user's acceptance.
 
 ## Choosing the tool
 
@@ -47,16 +49,31 @@ Other agent tools work the same way. Read their `--help` for the flags. A tool t
 
 Effort names differ between tools. Map "low", "medium" and "high" in section 9 to the nearest level the tool offers, and keep its extreme levels (`xhigh`, `max`) for reviews of hard plans, never for coding.
 
+### Permissions for headless runs
+
+A headless run cannot ask for approval: an action it is not allowed to take is denied, and the run may still exit with status 0. Give each session the narrowest permissions that cover its role. A reviewer writes `review.md` and does not commit; a planner also commits; an implementer also runs the repository's checks.
+
+| Tool | Write files | Also commit |
+| --- | --- | --- |
+| Codex | `-s workspace-write`, which keeps `.git` read-only | add `--add-dir "$(git rev-parse --path-format=absolute --git-common-dir)"` |
+| Claude Code | `--permission-mode acceptEdits` | add `--allowedTools "Bash(git add *)" "Bash(git commit *)"` |
+| Mistral Vibe | `--approval-policy accept-edits` | `--approval-policy smart-approve`, which lets Vibe judge which commands are safe |
+| Antigravity CLI | `--mode accept-edits` (not tested) | Not tested; let the orchestrator commit |
+
+- Allow an implementer the check commands it needs in the same way, such as `"Bash(npm test *)"` in Claude Code.
+- If a session cannot commit, have it leave its files uncommitted and say so in its brief. The orchestrator checks them and commits them unchanged.
+- Do not use flags that skip all approvals or the sandbox, such as `--dangerously-skip-permissions`, unless the user agrees to them for that session.
+
 ## Suggesting it
 
 Suggest orchestration in one short message. Name what will run, where, with which tools, models and effort, for how long, and when it stops. For example:
 
 > CHG-012 r1 is committed as 4f2a9c1 and ready for review. I can run the review loop in Rex. I found Codex, Claude Code, Vibe and agy installed and propose:
-> - Reviewer: Codex, <mid-to-high model>, high effort; a new session in a background tab each round.
+> - Reviewer: Codex, <mid-to-high model>, high effort; a new session every round, in a pane beside the planner in one background tab.
 > - Planner: Claude Code, <mid-to-high model>, medium effort; records dispositions and commits each revision.
 > - Implementation, after approval: Claude Code, <mid model>, medium effort.
 >
-> I'll stop when no blocking finding remains, after four rounds, or if the findings stop decreasing, and come back to you with the approval request. A round takes about 5 to 10 minutes. Shall I start with these tools, or would you change them or launch the reviewer yourself?
+> I'll stop when no blocking finding remains, after four review rounds, or if the findings stop decreasing, and come back to you with the approval request. A round takes about 5 to 10 minutes. Shall I start with these tools, or would you change them or launch the reviewer yourself?
 
 Start only after the user clearly says so, then repeat the agreed scope and tools in one line as you start. A reply that only discusses the plan is not consent.
 
@@ -76,36 +93,66 @@ Per role:
 - **Planner, after a round:** record a disposition for every finding of the round, revise the plan, and commit the plan and `review.md` together as the next revision. Fix findings by simplifying or deleting wording before adding mechanism; a finding caused by wording added in the last revision is usually fixed by removing that wording.
 - **Implementer:** the approved revision set, its commit and scope, the acceptance criteria to verify, and the repository's required checks.
 
+## Arranging tabs and panes
+
+In Rex and herdr, arrange the sessions so that the user can follow them at a glance:
+
+- Open new tabs in the background for the sessions you start. Do not split the user's own tab or take its focus. The suggestion names this layout, so the user's agreement covers it, even where the tool's skill asks for an explicit request before opening a tab.
+- There is no fixed limit on tabs, but keep the number low. Use several panes inside one tab, and open another tab when the panes become too small to read or the work belongs to another group.
+- Group panes by task: usually one tab per change, or one per phase or repository when a change runs many sessions. Use another grouping when it is easier to follow. Name the tab after its group, and label each pane with its role and round or step.
+- Close agents and panes when they are no longer needed: the result is checked, the output is read, and no further work is planned for them. Close only what you opened.
+- Keep a session open if it can be reused soon, such as a planner between review rounds or an implementer waiting for code review findings. A reviewer is never reused: close its pane after the round and start the next reviewer in a new pane of the same tab.
+
 ## Rex
 
 ```sh
 repo=$(git rev-parse --show-toplevel)
 brief=/path/to/scratch/chg-012-review-r2.md
 
-# A one-shot reviewer in a background tab that stays open after it finishes.
-created=$(rex window new "CHG-012 review r2" -c "$repo" --keep-open --focus=false --json \
-  -- sh -c "exec codex exec -m <reviewer-model> -c model_reasoning_effort=high -s workspace-write - < '$brief'") || exit
-block=$(printf '%s' "$created" | jq -er '.block_ids[0]')
+# One background tab for the change, opened by a planner that is kept across rounds.
+created=$(rex window new "CHG-012" -c "$repo" --focus=false --json \
+  -- claude --model <planner-model> --effort <level>) || exit
+planner=$(printf '%s' "$created" | jq -er '.block_ids[0]')
 window=$(printf '%s' "$created" | jq -er '.window_id')
+rex block rename "$planner" planner
 
-rex wait "$block" --for 20m --json            # returns the agent's exit status
-rex capture -b "$block" --trim | tail -n 80   # read its last output
-rex window close "$window"                    # once the round is checked
+# A one-shot reviewer in a pane beside it, which stays open after it finishes.
+created=$(rex split -b "$planner" --split=right --label "review r2" -c "$repo" --keep-open --focus=false --json \
+  -- sh -c "exec codex exec -m <reviewer-model> -c model_reasoning_effort=high -s workspace-write - < '$brief'") || exit
+reviewer=$(printf '%s' "$created" | jq -er '.block_ids[0]')
+
+rex wait "$reviewer" --for 20m --json            # returns the agent's exit status
+rex capture -b "$reviewer" --trim | tail -n 80   # read its last output
+rex block close "$reviewer"                      # once the round is checked
+rex window close "$window"                       # once no session in the tab is needed
 ```
 
-- Headless runs (`codex exec`, `claude -p --model <planner-model> --effort <level>`) suit reviewers, which must be fresh every round, and planner rounds that work from the record alone.
-- A planner that should keep its context across rounds runs interactively in its own tab: `rex window new "CHG-012 planner" -c "$repo" --focus=false --json -- claude --model <planner-model> --effort <level>`. Capture the tab to confirm the agent is waiting for input, then `rex send -b "$block" "Read and carry out the task in $brief"` and `rex send-key -b "$block" enter`.
-- A wait that runs out says nothing about the result. Check the process with `rex block call -b "$block" process`, and capture the tab, before deciding anything.
-- Closing a tab's last pane closes the tab. Close only the tabs you opened.
+- Headless runs (`codex exec`, `claude -p`) suit reviewers, which must be fresh every round, and planner rounds that work from the record alone. Pass the permissions the role needs ("Permissions for headless runs").
+- A planner that should keep its context across rounds runs interactively, as above. Capture its pane to confirm the agent is waiting for input, then `rex send -b "$planner" "Read and carry out the task in <path>"` and `rex send-key -b "$planner" enter`. When no planner session is kept, the first reviewer opens the tab with `rex window new`.
+- A wait that runs out says nothing about the result. Check the process with `rex block call -b "$reviewer" process`, and capture the pane, before deciding anything.
+- A pane opened with `--keep-open` accepts no input after its program exits, so it cannot be reused.
+- Closing a tab's last pane closes the tab. To replace the only pane, open the new one first.
 
 ## herdr
 
 ```sh
-pane=$(herdr pane split --current --direction right --cwd "$PWD" --no-focus | jq -er '.result.pane.pane_id')
-herdr agent start chg012-review-r2 --kind codex --pane "$pane" -- -m <reviewer-model> -c model_reasoning_effort=high
+brief=/path/to/scratch/chg-012-review-r2.md
+
+# One background tab for the change, opened by a planner that is kept across rounds.
+created=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --label "CHG-012" --cwd "$PWD" --no-focus) || exit
+tab=$(printf '%s' "$created" | jq -er '.result.tab.tab_id')
+planner=$(printf '%s' "$created" | jq -er '.result.root_pane.pane_id')
+herdr pane rename "$planner" planner
+herdr agent start chg012-planner --kind claude --pane "$planner" -- --model <planner-model> --effort <level>
+
+# A reviewer in a pane beside it.
+reviewer=$(herdr pane split "$planner" --direction right --cwd "$PWD" --no-focus | jq -er '.result.pane.pane_id')
+herdr pane rename "$reviewer" "review r2"
+herdr agent start chg012-review-r2 --kind codex --pane "$reviewer" -- -m <reviewer-model> -c model_reasoning_effort=high
 herdr agent prompt chg012-review-r2 "Read and carry out the task in $brief" --wait --timeout 1200000
 herdr agent read chg012-review-r2 --source recent-unwrapped --lines 120
-herdr pane close "$pane"                      # once the round is checked
+herdr pane close "$reviewer"                  # once the round is checked
+herdr tab close "$tab"                        # once no session in the tab is needed
 ```
 
 - Start a new agent for every review round, with a name that includes the round. Do not reuse a reviewer from an earlier round.
@@ -124,7 +171,7 @@ herdr pane close "$pane"                      # once the round is checked
 
 Trust the repository, not the agent's last message:
 
-- `git status --short` and `git log -1` show only the expected files and commits.
+- `git status --short` and `git log -1` show the expected files and commits, and nothing else. A missing file or commit often means that a permission was denied.
 - `review.md` holds the new round, naming the right revision, commit and reviewer model.
 - The tool, model and effort that actually ran are the intended ones. Some agent tools switch to another model near a usage limit, and the change shows only in their header or status line. Record the model that ran. A round that ran on the planner's model does not count.
 - After a failed or partial run, do not launch the next session until the state is understood. Never launch a reviewer on an edit that failed or a revision that is not committed.
