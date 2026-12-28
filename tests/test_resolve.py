@@ -149,7 +149,7 @@ class ResolveTest(unittest.TestCase):
             ("user tuple beats user list and project",
              {"roles": {"review": tuple_user}, "agents": ["vibe"]},
              {"roles": {"review": tuple_project}},
-             {"agent": "codex", "model": "user-model", "effort": "high"}, "user"),
+             {**tuple_user, "agents": ["vibe"]}, "user"),
             ("user list beats project tuple", {"agents": ["codex"]},
              {"roles": {"review": tuple_project}}, {"agents": ["codex"]}, "user"),
             ("project tuple when user has no candidate", {"roles": {"plan": tuple_user}},
@@ -169,9 +169,56 @@ class ResolveTest(unittest.TestCase):
                 selected, _ = self.ok("select", "review", "--root", self.root)
                 self.assertEqual(selected["selection"], selection)
                 self.assertEqual(selected["sources"]["selection"], source)
-                if isinstance(selection, dict) and "agents" in selection:
+                if isinstance(selection, dict) and "agent" not in selection:
                     self.assertNotIn("model", selection)
                     self.assertNotIn("effort", selection)
+
+    def test_tuple_keeps_only_same_layer_agents_for_fallback(self):
+        choice = {"agent": "codex", "model": "model", "effort": "high"}
+        listed = {**choice, "agents": ["vibe", "codex"]}
+        with_list = {"roles": {"review": choice}, "agents": ["vibe", "codex"]}
+        without_list = {"roles": {"review": choice}}
+        other = {"agents": ["agy"]}
+        cases = (
+            ("user list", with_list, other, listed, "user"),
+            ("project list", None, with_list, listed, "project"),
+            ("user without list", without_list, other, choice, "user"),
+            ("project without list", {"tiers": {}}, without_list, choice, "project"),
+        )
+        for name, user, project, selection, source in cases:
+            with self.subTest(name=name):
+                self.remove(self.user_path)
+                if user is not None:
+                    self.write_user({"version": 1, **user})
+                self.write_project({"version": 1, **project})
+                selected, _ = self.ok("select", "review", "--root", self.root)
+                self.assertEqual(selected["selection"], selection)
+                self.assertEqual(selected["sources"]["selection"], source)
+
+    def test_unknown_home_skips_only_the_user_layer(self):
+        code = (
+            "import pathlib, runpy, sys\n"
+            "def home(cls): raise RuntimeError('do-not-echo-home')\n"
+            "pathlib.Path.home = classmethod(home)\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        )
+        self.write_user({"version": 1, "agents": ["codex"]})
+        self.write_project({"version": 1, "agents": ["claude"]})
+        cases = (("", "claude", True), ("relative", "claude", True),
+                 (str(self.xdg), "codex", False))
+        for xdg, agent, diagnosed in cases:
+            with self.subTest(xdg=xdg):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-c", code, str(SCRIPT),
+                     "select", "review", "--root", str(self.root)],
+                    cwd=self.base, env={**self.env, "XDG_CONFIG_HOME": xdg},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["selection"], {"agents": [agent]})
+                self.assertEqual("home directory" in result.stderr, diagnosed)
+                self.assertNotIn("do-not-echo-home", result.stderr)
 
     def test_tiers_merge_per_model_with_user_precedence(self):
         self.write_user({"version": 1, "tiers": {"codex": {"shared": "low", "user": "mid"}}})
@@ -391,6 +438,17 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(selected, self.default_select())
         self.assertIn("roles.review.model", result.stderr)
         self.assertFalse(marker.exists())
+
+    def test_missing_or_non_directory_root_is_a_usage_error(self):
+        file_root = self.base / "file"
+        file_root.write_text("", encoding="utf-8")
+        for root in (self.base / "missing", file_root, ""):
+            for command in (("project",), ("select", "review")):
+                with self.subTest(root=root, command=command):
+                    result = self.run_resolve(*command, "--root", root)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("--root", result.stderr)
 
     def test_usage_errors(self):
         for args in (("select", "unknown", "--root", self.root),

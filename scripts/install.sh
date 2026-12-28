@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -21,6 +22,20 @@ TARGETS = {"codex": ("CODEX_HOME", ".codex"), "claude": ("CLAUDE_CONFIG_DIR", ".
 
 class Refused(Exception):
     pass
+
+
+def warn(message):
+    print(f"install: warning: {message}", file=sys.stderr)
+
+
+def discard(path):
+    """Delete a scratch directory, naming it if anything is left behind."""
+    if not os.path.lexists(path):
+        return
+    try:
+        shutil.rmtree(path)
+    except OSError as error:
+        warn(f"leftover {path}; delete it yourself ({error})")
 
 
 def is_cache(path, mode):
@@ -42,7 +57,7 @@ def is_cache(path, mode):
 
 
 def snapshot(root):
-    """Map each path under root to a content hash; directories map to ''."""
+    """Map each path under root to a content hash (+x if executable); directories to ''."""
     found = {}
 
     def walk(directory):
@@ -55,7 +70,8 @@ def snapshot(root):
                 found[relative + "/"] = ""
                 walk(path)
             elif stat.S_ISREG(mode):
-                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+                flag = "+x" if mode & stat.S_IXUSR else ""
+                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest() + flag
             else:
                 raise Refused(f"symlink or special file: {path}")
 
@@ -109,7 +125,7 @@ def scratch(dest, label):
     return dest.with_name(f".{NAME}-{label}-{uuid.uuid4().hex}")
 
 
-def install(source, dest, files, release):
+def install(source, dest, files, release, origin):
     dest.parent.mkdir(parents=True, exist_ok=True)
     staging, backup = scratch(dest, "new"), scratch(dest, "old")
     try:
@@ -118,8 +134,12 @@ def install(source, dest, files, release):
             if relative.endswith("/"):
                 (staging / relative).mkdir()
             else:
-                shutil.copyfile(source / relative, staging / relative)
-        manifest = {"name": NAME, "release": release, "files": files}
+                copy = staging / relative
+                shutil.copyfile(source / relative, copy)
+                if files[relative].endswith("+x"):
+                    mode = copy.stat().st_mode
+                    copy.chmod(mode | stat.S_IXUSR | (mode & 0o044) >> 2)
+        manifest = {"name": NAME, "release": release, "source": origin, "files": files}
         (staging / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", "utf-8")
         if snapshot(staging) != files:
             raise Refused("the source changed while copying; try again")
@@ -129,11 +149,54 @@ def install(source, dest, files, release):
             staging.rename(dest)
         except OSError:
             if backup.exists():
-                backup.rename(dest)
+                try:
+                    backup.rename(dest)
+                except OSError:
+                    warn(f"the previous copy was left at {backup}")
             raise
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
-    shutil.rmtree(backup, ignore_errors=True)
+        discard(staging)
+    discard(backup)
+
+
+def provenance(root, files, release):
+    """Describe the source checkout. A standalone bundle has nothing to report."""
+    info = {"revision": None, "tag": None, "dirty": None}
+    # Only a checkout rooted here: never ask an enclosing, unrelated repository.
+    if not os.path.lexists(root / ".git"):
+        return info
+    env = dict(os.environ)
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_NAMESPACE"):
+        env.pop(name, None)
+
+    def git(*args):
+        command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(root)]
+        return subprocess.run(
+            [*command, *args], env=env, check=True, capture_output=True
+        ).stdout.decode("utf-8", "surrogateescape")
+
+    bundle = f"skills/{NAME}/"
+    try:
+        revision = git("rev-parse", "--verify", "HEAD").strip()
+        tags = git("tag", "--points-at", revision).split()
+        status = git(
+            "status", "--porcelain", "-z", "--untracked-files=all", "--ignored", "--", bundle
+        )
+    except (OSError, subprocess.CalledProcessError):
+        warn("development install: cannot read the source revision with git")
+        return info
+    # Untracked and ignored files count only if they would be copied.
+    dirty = any(
+        entry[:2] not in ("??", "!!") or entry[3:].removeprefix(bundle) in files
+        for entry in status.split("\0")
+        if entry
+    )
+    tag = next((t for t in (f"v{release}", release) if t in tags), None)
+    if dirty:
+        warn(f"development install: {bundle} has uncommitted changes")
+    if tag is None:
+        warn(f"development install: {revision[:12]} is not tagged v{release}")
+    return {"revision": revision, "tag": tag, "dirty": dirty}
 
 
 def main():
@@ -157,26 +220,28 @@ def main():
         if not args.dry_run:
             trash = scratch(dest, "old")
             dest.rename(trash)
-            shutil.rmtree(trash)
+            discard(trash)
         print(f"{prefix}remove {dest}")
         return
 
     source = script_dir.parent / "skills" / NAME
     release = release_of(source)
     files = snapshot(source)
+    origin = provenance(script_dir.parent, files, release)
     if current is not None:
-        if current["files"] == files:
+        if current["files"] == files and (not args.replace or current.get("source") == origin):
             print(f"release {release} already installed at {dest}")
             return
         if not args.replace:
             raise Refused(f"a different copy is installed at {dest}; use --replace")
     if not args.dry_run:
-        install(source, dest, files, release)
+        install(source, dest, files, release, origin)
     print(f"{prefix}install release {release} at {dest}")
 
 
-try:
-    main()
-except (Refused, OSError, UnicodeError) as error:
-    sys.exit(f"install: {error}")
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refused, OSError, UnicodeError) as error:
+        sys.exit(f"install: {error}")
 PY

@@ -212,7 +212,14 @@ def load_layer(label, path, project=False, root=None):
 
 def user_file():
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
-    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".config"
+    if xdg and Path(xdg).is_absolute():
+        base = Path(xdg)
+    else:
+        try:
+            base = Path.home() / ".config"
+        except (KeyError, RuntimeError):
+            sys.stderr.write("user: cannot determine home directory; layer ignored\n")
+            return None
     return base / "change-flow" / "preferences.json"
 
 
@@ -231,11 +238,10 @@ def select_role(layers, role):
             continue
         tuple_value = layer.get("roles", {}).get(role)
         if tuple_value is not None:
-            return {
-                "agent": tuple_value["agent"],
-                "model": tuple_value["model"],
-                "effort": tuple_value["effort"],
-            }, label
+            selection = dict(tuple_value)
+            if "agents" in layer:
+                selection["agents"] = list(layer["agents"])
+            return selection, label
         if "agents" in layer:
             return {"agents": list(layer["agents"])}, label
     return None, "default"
@@ -308,12 +314,15 @@ def main():
     select_parser.add_argument("role", choices=ROLES)
     select_parser.add_argument("--root", required=True)
     args = parser.parse_args()
+    if not os.path.isdir(args.root):
+        parser.error("--root must be an existing directory")
     root = Path(args.root)
     if args.command == "project":
         result = project_result(root)
     else:
+        user_path = user_file()
         layers = {
-            "user": load_layer("user", user_file()),
+            "user": None if user_path is None else load_layer("user", user_path),
             "project": load_layer(
                 "project", root / ".change-flow" / "project.json", project=True, root=root
             ),

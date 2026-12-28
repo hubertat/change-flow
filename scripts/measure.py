@@ -228,6 +228,8 @@ def main(argv=None):
         print("| " + " | ".join(cells) + " |")
     print(
         "\nRole routes include the bridge, entry, references and templates an agent copies."
+        "\nOrchestrator routes assume agent selection and execution; only rows naming an"
+        "\nadapter include one."
         "\nNot measured, variable: change records and input, briefs, project instructions,"
         "\nexternal skills (rex, herdr) and tool help. Resolver source is never loaded;"
         "\nits output depends on local settings."

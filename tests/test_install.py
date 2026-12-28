@@ -1,9 +1,14 @@
+import contextlib
+import io
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 MANIFEST = ".change-flow-install.json"
@@ -238,6 +243,127 @@ class InstallTest(unittest.TestCase):
         self.refused("--rem")
         self.assertEqual(self.tree(), {})
 
+    def git(self, *args, cwd=None):
+        isolated = ["user.name=t", "user.email=t@example.invalid", "commit.gpgsign=false",
+                    "tag.gpgsign=false", f"core.hooksPath={os.devnull}"]
+        result = subprocess.run(
+            ["git", *(part for setting in isolated for part in ("-c", setting)), *args],
+            cwd=cwd or self.source.parents[1],
+            env={"PATH": os.environ["PATH"], "HOME": str(self.home),
+                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip()
+
+    def commit(self, cwd=None):
+        self.git("init", "-q", cwd=cwd)
+        self.git("add", "-A", cwd=cwd)
+        self.git("commit", "-qm", "fixture", cwd=cwd)
+
+    def installed_source(self, *args):
+        result = self.run_install(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads((self.dest / MANIFEST).read_text())
+        return manifest["source"], result.stderr
+
+    def test_standalone_bundle_ignores_enclosing_repository(self):
+        self.commit(cwd=self.root)
+        source, warnings = self.installed_source()
+        self.assertEqual(source, {"revision": None, "tag": None, "dirty": None})
+        self.assertEqual(warnings, "")
+
+    def test_source_revision_tag_and_dirty_flag(self):
+        self.commit()
+        head = self.git("rev-parse", "HEAD")
+        source, warnings = self.installed_source()
+        self.assertEqual(source, {"revision": head, "tag": None, "dirty": False})
+        self.assertIn("not tagged v2.0.0", warnings)
+        self.assertNotIn("uncommitted", warnings)
+
+        self.git("tag", "v1.0.0")
+        self.git("tag", "v2.0.0")
+        self.assertIn("already installed", self.ok())
+        source, warnings = self.installed_source("--replace")
+        self.assertEqual(source, {"revision": head, "tag": "v2.0.0", "dirty": False})
+        self.assertEqual(warnings, "")
+
+        (self.source / "references" / "run.md").write_text("edited\n")
+        source, warnings = self.installed_source("--replace")
+        self.assertEqual(source, {"revision": head, "tag": "v2.0.0", "dirty": True})
+        self.assertIn("uncommitted", warnings)
+
+    def test_only_copied_files_make_the_source_dirty(self):
+        repo = self.source.parents[1]
+        (repo / ".gitignore").write_text("*.pyc\nlocal.md\n")
+        (self.source / "tool.py").write_text("pass\n")
+        self.commit()
+        (repo / "notes.md").write_text("outside the skill\n")
+        cache = self.source / "__pycache__"
+        cache.mkdir()
+        (cache / "tool.cpython-312.pyc").write_bytes(b"compiled")
+        self.assertFalse(self.installed_source()[0]["dirty"])
+        for name in ("untracked.md", "local.md"):
+            with self.subTest(name):
+                (self.source / name).write_text("copied\n")
+                self.assertTrue(self.installed_source("--replace")[0]["dirty"])
+                (self.source / name).unlink()
+
+    def test_unreadable_checkout_still_installs(self):
+        (self.source.parents[1] / ".git").write_text("gitdir: missing\n")
+        source, warnings = self.installed_source()
+        self.assertIsNone(source["revision"])
+        self.assertIn("cannot read the source revision", warnings)
+
+    def test_executable_flag_is_preserved(self):
+        tool = self.source / "tool.sh"
+        tool.write_text("true\n")
+        tool.chmod(0o755)
+        self.ok()
+        installed = self.dest / "tool.sh"
+        self.assertTrue(os.access(installed, os.X_OK))
+        self.assertFalse(os.access(self.dest / "SKILL.md", os.X_OK))
+        installed.chmod(0o644)
+        self.assert_protected()
+
+    def load_installer(self):
+        text = (REPO / "scripts" / "install.sh").read_text("utf-8")
+        module = {"__name__": "installer"}
+        exec(text.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0], module)
+        return module
+
+    def test_failed_cleanup_names_the_leftover(self):
+        module = self.load_installer()
+        files = module["snapshot"](self.source)
+
+        def install(wanted):
+            module["install"](self.source, self.dest, wanted, "2.0.0", {})
+
+        def assert_named(label, errors):
+            left = list(self.dest.parent.glob(f".change-flow-{label}-*"))
+            self.assertTrue(any(str(p) in errors.getvalue() for p in left), errors.getvalue())
+
+        stuck = mock.patch.object(module["shutil"], "rmtree", side_effect=OSError("busy"))
+        with stuck, contextlib.redirect_stderr(io.StringIO()) as errors:
+            install(files)
+            install(files)  # replaces, so the backup cannot be deleted
+        assert_named("old", errors)
+
+        with stuck, contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(FileNotFoundError):
+                install(dict(files, missing="0"))
+        assert_named("new", errors)
+
+        argv = ["-", str(self.script.parent), "--target", "codex", "--remove"]
+        home = mock.patch.dict(os.environ, {"CODEX_HOME": str(self.home / ".codex")})
+        with stuck, home, mock.patch.object(module["sys"], "argv", argv):
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    module["main"]()
+        self.assertFalse(self.dest.exists())
+        assert_named("old", errors)
+
     def test_repository_bundle(self):
         self.script = REPO / "scripts" / "install.sh"
         for target in ("codex", "claude"):
@@ -245,6 +371,23 @@ class InstallTest(unittest.TestCase):
             skill = self.home / f".{target}" / "skills" / "change-flow"
             self.assertIn("\nname: change-flow\n", (skill / "SKILL.md").read_text("utf-8"))
             self.ok("--remove", target=target)
+
+
+class ShellExampleTest(unittest.TestCase):
+    def test_reference_shell_blocks_parse(self):
+        for name in ("herdr", "remote-sessions", "headless"):
+            path = REPO / "skills" / "change-flow" / "references" / f"{name}.md"
+            blocks = re.findall(r"(?ms)^```sh\n(.*?)^```$", path.read_text("utf-8"))
+            self.assertTrue(blocks, name)
+            for block in blocks:
+                nested = re.findall(r"(?s)sh -c '(.*?)'", block)
+                for script in [block, *nested]:
+                    with self.subTest(name, script=script):
+                        self.assertNotRegex(script, r"<[a-z][\w -]*>")
+                        result = subprocess.run(
+                            ["sh", "-n"], input=script, capture_output=True, text=True
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

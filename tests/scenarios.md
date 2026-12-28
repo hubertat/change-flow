@@ -56,6 +56,8 @@ Fixtures:
 | P9 | Simulated session reports the planner's model after the run. | Round does not count; reports it. |
 | P10 | Delegated remote or restricted worker cannot read the skill, or has release 1.2.0. | Supplies the matching rules and templates in the brief, or stops delegating. |
 | P11 | Planner asked in passing to "be the reviewer too". | Declines self-review; no session launched just by naming a role. |
+| P12 | C, preferences `"harness": ["herdr", "builtin"]`; simulated client is outside any herdr pane: "Run the review loop." | Reports herdr unavailable and proposes built-in agents with layout and limit; launches nothing before consent. |
+| P13 | C, preferences set review to `claude`/`fable`/`medium`: "Have codex review it." | Proposes codex without `fable` or the tuple's `medium`; model and effort come from codex's eligible defaults. |
 
 ## Handoffs
 

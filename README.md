@@ -6,7 +6,7 @@ Release 2.0.0. The skill is [`skills/change-flow/`](skills/change-flow/SKILL.md)
 
 ## Install
 
-Install once per user on each machine that runs agents, from a checkout of this repository. Needs `python3`.
+Install once per user on each machine that runs agents, from a checkout or copy of this repository. Needs `python3`.
 
 ```sh
 scripts/install.sh --target codex --dry-run
@@ -19,15 +19,21 @@ scripts/install.sh --target claude
 | `codex` | `${CODEX_HOME:-$HOME/.codex}/skills/change-flow` |
 | `claude` | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/change-flow` |
 
-The installer copies the checked-out files, committed or not, and needs no Git tag. For a released version, check out its tag first.
+The installer copies the files on disk and never fetches or tags.
 
-- **Upgrade:** update the checkout, then run with `--replace`.
+- **Release:** check out its tag first, for example `git checkout v2.0.0`, with no local changes to the skill.
+- **Development:** any other checkout also installs. It warns if the commit is not tagged for the release or the skill has uncommitted changes.
+- **Standalone copy:** without `.git` at its root, it installs with no source revision. Enclosing repositories are not consulted.
+
+The manifest, `.change-flow-install.json` in the installed directory, records the release and, from a checkout, the source revision, matching release tag and dirty flag.
+
+- **Upgrade:** check out the new version, then run with `--replace`.
 - **Remove:** run with `--remove`. Records and preferences stay.
 - `--dry-run` works with every action.
 
-Only unmodified copies made by the installer are replaced or removed. It refuses hand-made, edited or symlinked copies (move those aside yourself) and a symlinked `skills/` directory. Python bytecode caches and Finder's `.DS_Store` do not count as edits.
+Only unmodified copies made by the installer are replaced or removed. It refuses hand-made, edited or symlinked copies (move those aside yourself) and a symlinked `skills/` directory. Python bytecode caches and Finder's `.DS_Store` do not count as edits. If a temporary or removed copy cannot be deleted, a warning names the leftover path.
 
-Machines and clients that share a cycle, including remote and restricted workers, need the same release: see the `Release:` line in `SKILL.md`.
+Machines and clients that share a cycle, including remote and restricted workers, need the same release: see the `Release:` line in `SKILL.md`. Development installs can differ under the same number; compare their manifests.
 
 ## Use
 

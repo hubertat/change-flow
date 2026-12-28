@@ -46,16 +46,25 @@ Model identifiers match `[A-Za-z0-9][A-Za-z0-9._:/-]*`; option-like names and wh
 
 Acceptance by the resolver does not establish eligibility. Before launch the coordinator applies the role defaults and limits in [offer](offer.md), and checks that the installed tool and model support the effort. Coding defaults to low or medium, never uses the highest effort, and needs an explicit task-specific request for the highest or most expensive model tier. `xhigh` and `max` require a supported, hard plan review. A choice that fails these checks is reported; other settings in the file still apply.
 
-For a role, inspect the user layer then the project layer. Within a layer prefer its complete role tuple over its `agents` list. Thus user `agents` beats a project role tuple. An agents-list result carries no model or effort. The coordinator applies precedence in this order: explicit request, personal settings, project settings, legacy hints (such as `AGENTS.md`), workflow defaults. Unavailable choices are reported, never silently replaced.
+For a role, inspect the user layer then the project layer. Within a layer prefer its complete role tuple over its `agents` list. Thus user `agents` beats a project role tuple. An agents-list result carries no model or effort. When the winning layer has both, `selection` also carries that layer's `agents` list for fallback; lists from the other layer are never mixed in.
+
+Try the tuple first. If it is unavailable or ineligible, report that and propose the first eligible other agent in the list, without the tuple's model or effort. An explicit request for a different agent likewise drops both.
+
+ The coordinator applies precedence in this order: explicit request, personal settings, project settings, legacy hints (such as `AGENTS.md`), workflow defaults. Unavailable choices are reported, never silently replaced.
 
 ## CLI and exact output contract
 
 ```sh
-python3 -I <skill>/scripts/resolve.py project --root <root>
-python3 -I <skill>/scripts/resolve.py select <role> --root <root>
+skill="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/change-flow"  # installed skill directory
+root="$PWD"  # selected worktree root
+role=review
+python3 -I "$skill/scripts/resolve.py" project --root "$root"
+python3 -I "$skill/scripts/resolve.py" select "$role" --root "$root"
 ```
 
-`<role>` is one of `plan`, `review`, `implement`, `code_review`, `research`. stdout is one compact JSON object followed by `\n`; diagnostics go only to stderr. Source labels are `user`, `project` or `default`, not local paths. Invalid layers still produce exit status `0` and JSON from remaining valid layers/defaults. Command-line usage errors exit `2`.
+`role` is one of `plan`, `review`, `implement`, `code_review`, `research`. stdout is one compact JSON object followed by `\n`; diagnostics go only to stderr. Source labels are `user`, `project` or `default`, not local paths. Invalid layers still produce exit status `0` and JSON from remaining valid layers/defaults. Command-line usage errors, including a `--root` that is missing or not a directory, exit `2` with nothing on stdout.
+
+The user file needs a home directory only when `XDG_CONFIG_HOME` is not absolute. If none can be determined, `select` reports it on stderr and continues with project settings and defaults.
 
 `project` reads no user file and returns only:
 
@@ -66,7 +75,7 @@ python3 -I <skill>/scripts/resolve.py select <role> --root <root>
 `history` is `[]` with source `default` when absent or invalid. `select` returns exactly these top-level keys:
 
 - `role`: the requested role.
-- `selection`: null, `{"agents":[...]}`, or `{"agent":...,"model":...,"effort":...}`.
+- `selection`: null, `{"agents":[...]}`, or `{"agent":...,"model":...,"effort":...}` with an optional `agents` fallback list from the same layer. The key is absent when that layer has no list.
 - `review`: effective `max_rounds` and `follow_up_scope`.
 - `harness`: effective ordered candidate list, not an availability result.
 - `tiers`: merged hints; `sources.tiers` mirrors their agent/model source labels.
@@ -80,6 +89,6 @@ With no files, `select review --root <root>` writes exactly:
 
 ## Troubleshooting
 
-Diagnostics identify the layer, file and known field or object path, then `layer ignored`. They never echo configuration keys outside the fixed schema or any configuration values. Project `.change-flow` and `project.json` symlinks are rejected, including links escaping the root; history links may not escape the root either. Do not retry by copying untrusted values into commands: values are never evaluated.
+Invalid-file diagnostics identify the layer, file and known field or object path, then `layer ignored`. They never echo configuration keys outside the fixed schema or any configuration values. Project `.change-flow` and `project.json` symlinks are rejected, including links escaping the root; history links may not escape the root either. Do not retry by copying untrusted values into commands: values are never evaluated.
 
 If Python is absent or denied, report preferences unavailable and use explicit instructions and workflow defaults. If a choice is unavailable, an alias is ambiguous, providers must differ, or a coding tier is unclear, stop for coordinator checks or user clarification rather than guessing.
