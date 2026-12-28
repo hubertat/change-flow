@@ -1,6 +1,6 @@
 # Change Flow
 
-Version: 1.2.0 · 2026-12-22
+Version: 1.2.0 · 2026-12-28
 
 ## How to read this
 
@@ -266,7 +266,8 @@ At the start of a session:
 2. Locate the selected change and its coordinating record or supplied handoff. If multiple changes are plausible and context does not resolve the choice, ask which one applies. Plans that predate this workflow, as named in `AGENTS.md`, are history and not change records: read them for context, but do not resume, convert or update them as tracked changes unless the user asks.
 3. Read user input when present, overall and relevant scoped plans, review decisions, and implementation progress. Establish approved revisions, unresolved questions and the next authorized step.
 4. Compare the recorded state with the actual working tree and available code/commit/test evidence. Do not overwrite unrelated work or assume old verification still covers changed code.
-5. Continue within existing authorization. If blocked, ask only for the missing decision and continue independent authorized work where possible.
+5. If an orchestrated cycle was interrupted, follow "Resuming an interrupted cycle" in `change-flow/orchestration.md` before starting any session.
+6. Continue within existing authorization. If blocked, ask only for the missing decision and continue independent authorized work where possible.
 
 Before overwriting a mixed-authorship file, re-read it if another actor may have changed it. Reconcile concurrent edits rather than replace them. With several agents, agree ownership of plan files and use one coordinating writer for shared records; do not start multiple writers on the same file without coordination. This workflow does not itself require launching subagents; section 9 describes how to offer it.
 
@@ -321,9 +322,10 @@ A tool's tiers follow its own model list and pricing. When the tier of a model i
 - It starts a reviewer only on a committed revision, after checking the commit, and starts a new reviewer for every round.
 - It checks each result in the repository rather than trusting the agent's report, including the model that actually ran. A round that ran on the planner's model does not count as a review.
 - It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It does the same when the agreed limit on review rounds is reached with blocking findings left. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
-- It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It keeps the tabs and panes it opens few and grouped by task, and closes them and their sessions when they are no longer needed, keeping only those it can reuse soon.
+- It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It keeps the tabs and panes it opens few and grouped by task, and closes every session it started, in any tool, when it is no longer needed, keeping only those it can reuse soon.
+- After an interruption, it restores the state from the change record, git and the labelled sessions that are still there, not from a separate progress file. It settles every session it finds before starting a new one.
 
-`change-flow/orchestration.md` gives the roles, briefs, commands for each tool and the checks after every run.
+`change-flow/orchestration.md` gives the roles, briefs, commands for each tool, the checks after every run, and how to resume an interrupted cycle.
 
 ## 10. Companion files
 

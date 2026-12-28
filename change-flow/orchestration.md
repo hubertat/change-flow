@@ -99,9 +99,54 @@ In Rex and herdr, arrange the sessions so that the user can follow them at a gla
 
 - Open new tabs in the background for the sessions you start. Do not split the user's own tab or take its focus. The suggestion names this layout, so the user's agreement covers it, even where the tool's skill asks for an explicit request before opening a tab.
 - There is no fixed limit on tabs, but keep the number low. Use several panes inside one tab, and open another tab when the panes become too small to read or the work belongs to another group.
-- Group panes by task: usually one tab per change, or one per phase or repository when a change runs many sessions. Use another grouping when it is easier to follow. Name the tab after its group, and label each pane with its role and round or step.
-- Close agents and panes when they are no longer needed: the result is checked, the output is read, and no further work is planned for them. Close only what you opened.
-- Keep a session open if it can be reused soon, such as a planner between review rounds or an implementer waiting for code review findings. A reviewer is never reused: close its pane after the round and start the next reviewer in a new pane of the same tab.
+- Group panes by task: usually one tab per change, or one per phase or repository when a change runs many sessions. Use another grouping when it is easier to follow. Start the tab's name with the change ID, and label each pane with its role and round or step, such as `CHG-012` with `planner` and `review r2`. In a tab shared by several changes, put the change ID in the pane labels. These labels are how an interrupted cycle finds its sessions again.
+- Start the next reviewer in a new pane of the same tab.
+
+## Closing sessions
+
+This applies to every tool, including built-in subagents and background shells:
+
+- Close a session when it is no longer needed: its result is checked, its output is read, and no further work is planned for it. Close its pane or tab with it. End a subagent or background command that is still running through the tool that started it.
+- Keep a session open if it can be reused soon, such as a planner between review rounds or an implementer waiting for code review findings. A reviewer is never reused.
+- At the end of every phase, and whenever the cycle stops, list the sessions that are still open for the change and close the ones without a planned next task. Tell the user about any you keep, and why.
+- Close only what you opened, or took over when resuming an interrupted cycle. If a session holds unfinished work or a question for the user, report it before closing it.
+
+## Resuming an interrupted cycle
+
+A cycle can be cut off by a crash, a restart, a usage limit or a closed conversation. Do not keep a separate progress file for this. The change record and git hold what is done; the labelled tabs and panes show what was running.
+
+1. **Read the record.** `Status`, `Revision` and `Approved` in `plan.md`, the last round and its dispositions in `review.md`, `implementation.md`, `git log` and `git status`. Uncommitted record files are usually the work of the session that was cut off.
+2. **Find the sessions** by the change ID in their labels, as shown for each tool below. Built-in subagents and background shells may not outlive the conversation that started them; if you cannot find one, treat it as ended.
+3. **Tell the user** in one message what is done, which sessions you found and in what state, and the next step. In a new conversation, ask whether to continue, since consent does not carry over (section 9). If sessions are still running, ask whether another orchestrator is using them: two must not run the same cycle. The user's agreement lets you take over the sessions you listed.
+4. **Settle each session** before starting a new one:
+
+| Session | Action |
+| --- | --- |
+| Still working | Wait for it. Do not start a second session for the same task. |
+| Waiting for input | Read its output. If its task is done, check the result; if not, tell it to continue from the current files. |
+| Finished | Run the "Checks after every run", then keep or close it. |
+| Ended before finishing, or its pane is now a plain shell | Planner or implementer: resume its conversation, or brief a new session to continue from the record and the uncommitted work. Reviewer: resume it only to finish the same round; otherwise remove its incomplete, uncommitted round and start a new reviewer on the same revision. |
+
+Then continue with the step the record calls for:
+
+| Record | Next step |
+| --- | --- |
+| Revision committed, and no complete round yet or the last round had blocking findings that this revision addresses | Start the reviewer |
+| Complete round, findings without dispositions | Planner handles the round |
+| Every finding has a disposition, and no blocking finding or topic is left | Approval request |
+| `Approved` or `Implementing` | Implementer continues from `implementation.md` and the branch |
+| `Ready for acceptance` | Acceptance request |
+
+Never discard uncommitted work whose origin is unclear; ask the user. Write briefs again if the scratch directory is gone. Count the rounds already in `review.md` towards the round limit.
+
+To make a conversation easy to resume, give it the same name as its labels where the tool allows it:
+
+| Tool | Name or ID at start | Resume |
+| --- | --- | --- |
+| Claude Code | `--name "CHG-012 planner"` | `claude --resume "CHG-012 planner"`, with `-p` for a headless run |
+| Codex | Assigned by Codex | `codex resume`, or `codex exec resume <id>` for a headless run |
+| Mistral Vibe | `--session-id <uuid>` | `vibe --resume <uuid>` |
+| Antigravity CLI | Assigned by the tool | `agy --conversation <id>` |
 
 ## Rex
 
@@ -111,7 +156,7 @@ brief=/path/to/scratch/chg-012-review-r2.md
 
 # One background tab for the change, opened by a planner that is kept across rounds.
 created=$(rex window new "CHG-012" -c "$repo" --focus=false --json \
-  -- claude --model <planner-model> --effort <level>) || exit
+  -- claude --name "CHG-012 planner" --model <planner-model> --effort <level>) || exit
 planner=$(printf '%s' "$created" | jq -er '.block_ids[0]')
 window=$(printf '%s' "$created" | jq -er '.window_id')
 rex block rename "$planner" planner
@@ -130,6 +175,16 @@ rex window close "$window"                       # once no session in the tab is
 - Headless runs (`codex exec`, `claude -p`) suit reviewers, which must be fresh every round, and planner rounds that work from the record alone. Pass the permissions the role needs ("Permissions for headless runs").
 - A planner that should keep its context across rounds runs interactively, as above. Capture its pane to confirm the agent is waiting for input, then `rex send -b "$planner" "Read and carry out the task in <path>"` and `rex send-key -b "$planner" enter`. When no planner session is kept, the first reviewer opens the tab with `rex window new`.
 - A wait that runs out says nothing about the result. Check the process with `rex block call -b "$reviewer" process`, and capture the pane, before deciding anything.
+- To find a change's sessions after an interruption, list its labelled panes, then read each one's state. Without `SESSION`, `rex session inspect` covers your own Rex session; `rex ls --json` lists the others.
+
+  ```sh
+  rex session inspect --json | jq -r '.windows[] | .label as $tab | .layers[].blocks[]
+    | select("\($tab) \(.label)" | contains("CHG-012")) | [$tab, .label, .block_id] | @tsv'
+  rex block call -b "$block" process          # running program, or last_exit with its exit code
+  rex block call -b "$block" program_status   # for agents that report it: idle, working, done
+  ```
+
+- Panes and their programs keep running when the Rex app or the orchestrator's conversation closes. After a restart of the Rex server or the machine, Rex restores the tabs, panes and labels. An interactive Claude Code session comes back in its own conversation if `rex skill setup` installed the hook. Most other agents, including Codex, and all headless runs come back as a plain shell: treat them as ended.
 - A pane opened with `--keep-open` accepts no input after its program exits, so it cannot be reused.
 - Closing a tab's last pane closes the tab. To replace the only pane, open the new one first.
 
@@ -143,7 +198,7 @@ created=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --label "CHG-012" -
 tab=$(printf '%s' "$created" | jq -er '.result.tab.tab_id')
 planner=$(printf '%s' "$created" | jq -er '.result.root_pane.pane_id')
 herdr pane rename "$planner" planner
-herdr agent start chg012-planner --kind claude --pane "$planner" -- --model <planner-model> --effort <level>
+herdr agent start chg012-planner --kind claude --pane "$planner" -- --name "CHG-012 planner" --model <planner-model> --effort <level>
 
 # A reviewer in a pane beside it.
 reviewer=$(herdr pane split "$planner" --direction right --cwd "$PWD" --no-focus | jq -er '.result.pane.pane_id')
@@ -156,6 +211,7 @@ herdr tab close "$tab"                        # once no session in the tab is ne
 ```
 
 - Start a new agent for every review round, with a name that includes the round. Do not reuse a reviewer from an earlier round.
+- To find a change's sessions after an interruption, run `herdr tab list`, `herdr pane list` and `herdr agent list`, and match the change ID in the tab labels and agent names. `herdr agent get <name>` gives the state. After a server restart, herdr resumes supported agents in their conversations by default (`resume_agents_on_restore`), if their herdr integration is installed (`herdr integration status`).
 - A `blocked` state means the agent is showing a question or an approval prompt. Read it. Answer only prompts that are clearly inside what the user authorized, and ask the user about anything else.
 - `agent_not_ready` at startup usually means an update or folder-trust dialog. Read the pane before prompting.
 - A timeout or `agent_prompt_stalled` does not prove that the prompt was lost. Read the pane before sending it again.
@@ -178,7 +234,9 @@ Trust the repository, not the agent's last message:
 
 ## Stopping
 
+Whenever the cycle stops, clean up as "Closing sessions" describes.
+
 - No blocking review finding and no blocking open topic remains, or the remaining ones fall outside an explicitly proposed partial scope: the planner sets `Ready for approval`, and the orchestrator presents the approval request (section 6). Blocking user-owned questions go to the user first.
 - Not converging, or the agreed round limit reached: stop and ask the user, as section 9 describes.
 - A usage limit: report it with the reset time and wait. Do not switch to another model without telling the user.
-- The user says stop: start nothing new, report where each session stands, and close what you opened once its output has been read.
+- The user says stop: start nothing new, and report where each session stands before closing it.
