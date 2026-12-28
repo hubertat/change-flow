@@ -179,7 +179,9 @@ The usual loop:
 2. The user starts the reviewer session on that revision, asks the planner to launch one, or agrees to an orchestrator running the loop (section 9).
 3. The reviewer records its findings as a new round in `review.md`, or returns them in conversation for the user to pass on. The reviewer does not edit the plans.
 4. The planner records a disposition for every finding, revises the plan and commits the new revision. Findings received through the user are recorded unchanged and attributed to the reviewer.
-5. The loop repeats on the changed revision until no blocking finding remains.
+5. The loop repeats on the changed revision until a round on the current revision set leaves no blocking finding.
+
+A review covers only the revisions it names. Approval MUST NOT be requested for a revision set without a completed independent round on exactly those revisions, or a recorded user waiver for them. This also holds when the new revision only addresses nonblocking findings. A repeat round MAY concentrate on what changed. Nonblocking findings do not force another round: the planner MAY defer them, reject them, or fix them with clarifications that need no new revision (section 4).
 
 Only the user MAY waive independent review for a specific change. Record the waiver as a decision; an agent never waives it for itself.
 
@@ -199,7 +201,7 @@ Every finding MUST be marked as fixed with a revision reference, rejected with a
 
 Update the current plan with resulting changes and open questions. Keep the review file as history, not a competing current specification. Preserve previous outcomes and add follow-up entries rather than erasing objections or approvals.
 
-A review outcome of `Ready for approval` is an agent assessment. It is not user approval. Stop repeating reviews when relevant findings have been resolved; more rounds are not a substitute for evidence.
+A review outcome of `Ready for approval` is an agent assessment. It is not user approval. Stop repeating reviews when the current revision set has been reviewed and its relevant findings are resolved; more rounds are not a substitute for evidence.
 
 ## 6. Lifecycle and approval
 
@@ -208,7 +210,7 @@ The `Status` line in `plan.md` is the only status of a change. Use exactly one o
 | Status | Meaning |
 | --- | --- |
 | Draft | Investigation, planning, questions, or review are underway. |
-| Ready for approval | Independent review is done. Blocking topics and review findings are resolved, or a proposed partial scope is explicitly identified. |
+| Ready for approval | Independent review of the current revision set is done, or the user waived it. Blocking topics and review findings are resolved, or a proposed partial scope is explicitly identified. |
 | Approved | The user authorized implementation of identified revisions and scope. |
 | Implementing | Authorized work is in progress. |
 | Ready for acceptance | Implementation and verification results are documented for user review. |
@@ -222,7 +224,7 @@ Statuses MAY move backwards when new evidence requires replanning. If blocked, k
 
 When asking for approval, the agent MUST present in conversation:
 
-- the revision or revision set, and the commit that holds it;
+- the revision or revision set, the commit that holds it, and the review round or waiver that covers it;
 - every topic still `Assumed`, with the default chosen;
 - review findings that were rejected or deferred, and a waived review if there was one;
 - the proposed scope, when it is partial.
@@ -321,9 +323,10 @@ A tool's tiers follow its own model list and pricing. When the tier of a model i
 - It never reviews a plan it wrote, and never lets a reviewer continue or inherit the planner's conversation.
 - It starts a reviewer only on a committed revision, after checking the commit, and starts a new reviewer for every round.
 - It checks each result in the repository rather than trusting the agent's report, including the model that actually ran. A round that ran on the planner's model does not count as a review.
-- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It does the same when the agreed limit on review rounds is reached with blocking findings left. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
+- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It does the same when the agreed limit on review rounds is reached with blocking findings or an unreviewed revision left. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
 - It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It keeps the tabs and panes it opens few and grouped by task, and closes every session it started, in any tool, when it is no longer needed, keeping only those it can reuse soon.
-- After an interruption, it restores the state from the change record, git and the labelled sessions that are still there, not from a separate progress file. It settles every session it finds before starting a new one.
+- It keeps a small local register of the sessions it starts, so that they can be found again. The register is never committed and never replaces the change record.
+- After an interruption, it restores the state from the change record, git, the register and the sessions that are still there. It verifies that a session belongs to this change and repository before it takes over or closes it, and it does not replace a session or remove its output without evidence that the session has stopped.
 
 `change-flow/orchestration.md` gives the roles, briefs, commands for each tool, the checks after every run, and how to resume an interrupted cycle.
 
