@@ -6,7 +6,7 @@ Companion to `change-flow.md`, which still applies in full; its section 9 holds 
 
 | Role | Session | Writes |
 | --- | --- | --- |
-| Orchestrator | The session the user is talking to | User decisions and approvals in `review.md`; the `Approved` header line, and `Status` from `Approved` onward (sections 3 and 6); the commits that hold them; briefs outside the repository. Never reviews; plans only when it is also the planner. |
+| Orchestrator | The session the user is talking to | User decisions and approvals in `review.md`; the `Approved` header line, `Status` from `Approved` onward, and `Deferred` or `Cancelled` when the user decides it (sections 3 and 6); review rounds returned as text, unchanged and attributed to the reviewer; the commits that hold its decisions and status changes; briefs outside the repository. Never reviews; plans only when it is also the planner. |
 | Planner | Long-lived, or one run per round | `plan.md`, with `Status` up to `Ready for approval`; dispositions in `review.md`; plan commits. |
 | Reviewer | A new session for every round, on a different model from the planner | One review round in `review.md`, left uncommitted, or returned as text. |
 | Implementer | One per repository or step | Code, tests, progress in `implementation.md`. |
@@ -139,7 +139,9 @@ A cycle can be cut off by a crash, a restart, a usage limit or a closed conversa
 4. **Tell the user** in one message what is done, which sessions you found and in what state, and the next step. In a new conversation, ask whether to continue, since consent does not carry over (section 9). If another orchestrator's session is still running, ask which one continues: two must not run the same cycle. The user's agreement lets you take over the sessions you listed.
 5. **Check that the change is active.** For these statuses, do not resume or start any work, whatever the tables below say:
    - `Cancelled` or `Complete`: only clean up. Check and close the sessions that have stopped or are idle, ask the user before ending one that is still working, report uncommitted work, and delete the register once every session has ended.
-   - `Deferred`: clean up in the same way, but keep the register, which holds the round limit, and leave the change paused. Continue only when the user asks to take it up again; the planner then sets the status that fits the record.
+   - `Deferred`: clean up in the same way, but keep the register, which holds the round limit, and leave the change paused. Continue only when the user asks to take it up again; the status is then restored and committed by the role that owns it:
+     - No approval covers the current revision set: the planner sets `Draft`, or `Ready for approval` when its conditions are met.
+     - A recorded approval covers it: the orchestrator sets `Approved` when `implementation.md` and the branch show no work yet, `Implementing` when they do, or `Ready for acceptance` when the results are documented and checked. This restores the earlier state and needs no new approval, unless the user changed the scope.
 6. **Settle each session** before starting a new one:
 
 | Session | Action |
@@ -219,7 +221,7 @@ rex window close "$window"                       # once no session in the tab is
 - Headless runs (`codex exec`, `claude -p`) suit reviewers, which must be fresh every round, and planner rounds that work from the record alone. Pass the permissions the role needs ("Permissions for headless runs").
 - A planner that should keep its context across rounds runs interactively, as above. Capture its pane to confirm the agent is waiting for input, then `rex send -b "$planner" "Read and carry out the task in <path>"` and `rex send-key -b "$planner" enter`. When no planner session is kept, the first reviewer opens the tab with `rex window new`.
 - A wait that runs out says nothing about the result. Check the process with `rex block call -b "$reviewer" process`, and capture the pane, before deciding anything.
-- For a session on another host, put `-S <host>` before every command here, and register that host. The PIDs Rex returns are the ones on that host.
+- The example is for this machine. For another host, follow "Running sessions on another machine"; adding `-S <host>` to it is not enough, because its paths are local.
 - Register the block ID, and `.child.pid` from `rex block call -b "$block" process`.
 - To find a change's sessions after an interruption, use the registered block IDs, then search the labels for others. The search can match another repository: check `.child.cwd` in the `process` result. A finished pane no longer reports its directory, so if it is not registered, its output has to show the repository and revision. Without `SESSION`, `rex session inspect` covers your own Rex session; `rex ls --json` lists the others.
 
@@ -257,12 +259,48 @@ herdr tab close "$tab"                        # once no session in the tab is ne
 ```
 
 - Start a new agent for every review round, with a name that includes the round. Do not reuse a reviewer from an earlier round.
-- For a session on another machine, put `--machine <label>` before every command here, and register that machine as the host.
+- The example is for this machine. For another one, follow "Running sessions on another machine"; adding `--machine <label>` to it is not enough, because its paths, IDs and `--current` are local.
 - To find a change's sessions after an interruption, run `herdr tab list`, `herdr pane list` and `herdr agent list`, and start from the registered pane IDs. Matches on the change ID in labels and agent names can come from another repository, so check the pane's `cwd`. `herdr agent get <name>` gives the state, and `herdr pane process-info --pane <id>` the processes to register. After a server restart, herdr resumes supported agents in their conversations by default (`resume_agents_on_restore`), if their herdr integration is installed (`herdr integration status`).
 - A `blocked` state means the agent is showing a question or an approval prompt. Read it. Answer only prompts that are clearly inside what the user authorized, and ask the user about anything else.
 - `agent_not_ready` at startup usually means an update or folder-trust dialog. Read the pane before prompting.
 - A timeout or `agent_prompt_stalled` does not prove that the prompt was lost. Read the pane before sending it again.
 - `herdr agent start --kind` accepts only the agent kinds herdr recognizes; `herdr agent` lists them. Mistral Vibe is not among them at the time of writing. Run such a tool as an ordinary command in its own pane, preferably headless (`herdr pane run "$pane" "vibe --prompt-file $brief"`), and follow it with `herdr pane wait-output` and `herdr pane read`. herdr reports no agent state for it.
+
+## Running sessions on another machine
+
+Use another machine only when the user names it or agrees to it in the suggestion, including what is copied there. Its files, tools, logins and paths are its own, so nothing from the local examples carries over:
+
+- **Checkout.** Find the repository on that host and compare its remote URL. Give each session its own worktree at the exact commit, so that the user's checkout there stays as it is. If the commit is missing, it has to be fetched on that host, which may need a push first: section 6 applies. Do not copy uncommitted work instead.
+- **Brief.** Write it with the paths of that host, and deliver it: copy the file, or send its text as the prompt. A local path means nothing there.
+- **Result of a review.** The reviewer returns its round as text and does not write `review.md`, since a copy on that host is not the change record. The orchestrator fetches the text, checks the revision, commit and model it names, and adds it unchanged to `review.md` in the coordinating repository, before it closes the session or removes any files there.
+- **Result of an implementation.** The implementer commits to the change's branch in its worktree. The commits come back through git, by a push the user has authorized or a fetch from that host. Its progress notes come back as text, as for a reviewer. Run the checks after every run on the commits you received.
+- **Planner.** Keep it on the machine that holds the coordinating repository.
+- Register the host, the worktree there as the directory, and where the result will be written. After an interruption, fetch a finished result before starting anything again. Remove the worktree and the copied files once the result is in the record.
+
+Rex, with a reviewer on `devbox`:
+
+```sh
+host=devbox; rev=4f2a9c1
+job=.cache/change-flow/shop-chg-012-review-2      # relative to the home directory there
+session=$(rex -S "$host" new "shop CHG-012" --json | jq -er '.session_id') || exit
+
+rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "mkdir -p \"\$HOME/$job\"" || exit
+rex -S "$host" cp -s "$session" "$brief" ":$job/brief.md" || exit
+
+# Stops with an error if the checkout or the commit is missing there.
+created=$(rex -S "$host" run -s "$session" --label "review 2 of r3" --keep-open --focus=false --json -- sh -c "
+  job=\"\$HOME/$job\"
+  git -C \"\$HOME/code/shop\" worktree add --detach \"\$job/tree\" $rev && cd \"\$job/tree\" &&
+  exec codex exec -m <reviewer-model> -c model_reasoning_effort=high -s read-only -o \"\$job/result.md\" - < \"\$job/brief.md\"") || exit
+reviewer=$(printf '%s' "$created" | jq -er '.block_ids[0]')
+
+rex -S "$host" wait -s "$session" "$reviewer" --for 20m --json &&
+  rex -S "$host" cp -s "$session" ":$job/result.md" /path/to/scratch/chg-012-review-2-result.md
+```
+
+Always pass `-s`, since your own pane does not exist on that host, and change directory inside the command: `-c` with a missing directory starts in the home directory without an error.
+
+herdr has no file copy. Create the tab with `--machine <label>`, `--workspace` and the `--cwd` of a worktree on that machine, using IDs listed there. Send the brief as text (`herdr --machine <label> agent prompt <name> "$(cat "$brief")" --wait`), and read the result with `agent read`. If the output is cut off, ask the agent to write it to a file outside the worktree and copy that with the user's usual tool, such as `scp`.
 
 ## Built-in subagents and other tools
 
