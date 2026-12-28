@@ -23,10 +23,10 @@ host=devbox; rev=4f2a9c1
 attempt=shop-chg-012-review-2-$(date -u +%Y%m%dT%H%M%SZ)
 job=.cache/change-flow/$attempt      # relative to the home directory there
 session=$(rex -S "$host" new "shop CHG-012" --json | jq -er '.session_id') || exit
-
+# Register `start` with this host, session and directory now.
 rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "
-  mkdir -p \"\$HOME/.cache/change-flow\" && mkdir \"\$HOME/$job\"" || exit   # fails if the attempt exists
-# Register `start` with this host and directory now.
+  mkdir -p \"\$HOME/.cache/change-flow\" && mkdir \"\$HOME/$job\"" ||
+  { rex -S "$host" kill "$session"; exit 1; }   # fails if the attempt exists
 rex -S "$host" cp -s "$session" "$brief" ":$job/brief.md" || exit
 
 # Stops with an error if the checkout or the commit is missing there.
@@ -40,11 +40,13 @@ rex -S "$host" wait -s "$session" "$reviewer" --for 20m --json &&
   rex -S "$host" cp -s "$session" ":$job/result.md" "/path/to/scratch/$attempt-result.md"
 ```
 
-A timeout or a failed copy leaves the attempt as it is. Clean up separately, only when the reviewer has stopped and its round is in `review.md` or its failure is in the register:
+If creating the directory fails, the example closes the new session; register the failure and do not run the cleanup below, since the directory can belong to another attempt. Any later failure or a timeout leaves the attempt as it is. Clean up separately, only when the reviewer has stopped or never started, and its round is in `review.md` or its failure is in the register:
 
 ```sh
 rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "
-  git -C \"\$HOME/code/shop\" worktree remove \"\$HOME/$job/tree\" && rm -r \"\$HOME/$job\""
+  tree=\"\$HOME/$job/tree\"
+  if [ -e \"\$tree\" ]; then git -C \"\$HOME/code/shop\" worktree remove \"\$tree\" || exit; fi
+  rm -r \"\$HOME/$job\"" && rex -S "$host" kill "$session"
 ```
 
 If `git worktree remove` refuses because of uncommitted changes, look at them first; do not add `--force` by default.
