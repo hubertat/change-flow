@@ -8,6 +8,9 @@ A workflow for coherent application changes carried out with agents: the user's 
 | --- | --- |
 | `change-flow.md` | Every tracked change. The core specification. |
 | `change-flow/multi-repo.md` | The change spans repositories or arrives as a handoff. |
+| `change-flow/orchestration.md` | An agent suggests or runs orchestrated planning, review and implementation cycles. |
+| `change-flow/recovery.md` | An orchestrated cycle was interrupted. |
+| `change-flow/remote-sessions.md` | A session should run on another machine. |
 | `change-flow/templates/` | A change file is created. Copied, not read as rules. |
 | `README.md` | Once per repository, to adopt the workflow. Not copied. |
 
@@ -22,6 +25,8 @@ A workflow for coherent application changes carried out with agents: the user's 
    - Add one line to the `AGENTS.md` section naming their location, for example: "Plans under `docs/plans/` predate Change Flow; treat them as history and do not convert them."
    - Let an unfinished old plan finish under its old format, or start a new change that names the old plan as its source.
    - If old records already use `CHG-NNN` IDs or live in `changes/`, continue new IDs after the highest existing number.
+6. Optionally, make an orchestration tool available to the agents, so that they can offer to run planning, review and fix cycles for you: Rex (`rex skill setup` installs its skill) or herdr (run the agents inside it). Without either, agents offer the agent tool's built-in subagents. Agents only suggest orchestration; they start it when you say so.
+7. Optionally, add a line to the `AGENTS.md` section naming the agent tools you prefer and their model tiers, for example: "Agent tools: Codex and Claude Code. High tier: <model>; mid: <model>; low: <model>." Agents propose from it and still ask you to confirm before starting sessions.
 
 ```markdown
 ## Tracked changes
@@ -40,6 +45,13 @@ plan file required by general instructions (for example
 edit or populate it.
 Never review a plan you wrote. Plan review belongs to a fresh session
 running a different model from the planner.
+Suggest running the planning, review and fix cycles through an
+orchestrator (Rex first, then herdr, then built-in subagents), as
+`docs/change-flow/orchestration.md` describes. Never start orchestrated
+sessions until the user clearly asks for it or confirms the suggestion.
+Start sessions only in agent tools the user named or confirmed. Choose
+model and effort by task (section 9): low or mid tier for coding, never
+the highest tier; mid to high tier for reviews.
 Surface unresolved decisions and assumptions in the plan. User decisions
 and approval must refer to identifiable plan revisions; never infer them
 from agent text.

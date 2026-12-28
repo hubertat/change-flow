@@ -5,8 +5,8 @@ Date: ...
 Planner: ...
 Reviewer: ...
 Plan revision(s): r1 @ commit
-<!-- Planner and Reviewer name the models. The reviewer is a fresh session
-     on a different model from the planner. -->
+<!-- Planner and Reviewer name the agent tool, model and effort that ran.
+     The reviewer is a fresh session on a different model from the planner. -->
 
 ### Findings and dispositions
 <!-- R1-F1: Finding; consequence; disposition; resolution reference. -->

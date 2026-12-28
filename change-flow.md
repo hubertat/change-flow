@@ -1,6 +1,6 @@
 # Change Flow
 
-Version: 1.1.1 · 2026-11-18
+Version: 1.2.0 · 2026-12-28
 
 ## How to read this
 
@@ -11,8 +11,9 @@ Sections 1, 2 and 8 apply to every session. Then read by role:
 | Planner | 3, 4, 5, 6 |
 | Reviewer | 4, 5 |
 | Implementer | 6, 7 |
+| Orchestrator | 3, 5, 6, 9 |
 
-Read `change-flow/multi-repo.md` as well when the change spans repositories or reaches you as a handoff. Start files from `change-flow/templates/`; do not write their structure from memory.
+Read `change-flow/multi-repo.md` as well when the change spans repositories or reaches you as a handoff. Read section 9 and `change-flow/orchestration.md` before suggesting or running an orchestrated cycle, and the two files it names only when they apply. Start files from `change-flow/templates/`; do not write their structure from memory.
 
 ## Contents
 
@@ -24,7 +25,8 @@ Read `change-flow/multi-repo.md` as well when the change spans repositories or r
 6. [Lifecycle and approval](#6-lifecycle-and-approval)
 7. [Implementation and completion](#7-implementation-and-completion)
 8. [Resuming work and communicating](#8-resuming-work-and-communicating)
-9. [Companion files](#9-companion-files)
+9. [Orchestrated cycles](#9-orchestrated-cycles)
+10. [Companion files](#10-companion-files)
 
 ## 1. Purpose and scope
 
@@ -89,7 +91,7 @@ Revision: r4
 Approved: r3 @ 4f2a9c1 (D2)
 Related: depends on CHG-009; follow-up of CHG-007
 Blocked on: None
-Planner: <model that wrote the plan>
+Planner: <agent tool, model and effort that wrote the plan>
 ```
 
 - `Status` is one value from section 6, with nothing else on the line. It is the only status of the change; no other file carries one.
@@ -173,11 +175,13 @@ The reviewer MUST be a fresh session running a different model from the planner.
 
 The usual loop:
 
-1. The planner commits the plan revision and tells the user it is ready for review.
-2. The user starts the reviewer session on that revision, or asks the planner to launch one.
+1. The planner commits the plan revision and tells the user it is ready for review, recommending a reviewer agent tool, model and effort (section 9).
+2. The user starts the reviewer session on that revision, asks the planner to launch one, or agrees to an orchestrator running the loop (section 9).
 3. The reviewer records its findings as a new round in `review.md`, or returns them in conversation for the user to pass on. The reviewer does not edit the plans.
 4. The planner records a disposition for every finding, revises the plan and commits the new revision. Findings received through the user are recorded unchanged and attributed to the reviewer.
-5. The loop repeats on the changed revision until no blocking finding remains.
+5. The loop repeats on the changed revision until a round on the current revision set leaves no blocking finding.
+
+A review covers only the revisions it names. Approval MUST NOT be requested for a revision set without a completed independent round on exactly those revisions, or a recorded user waiver for them. This also holds when the new revision only addresses nonblocking findings. A repeat round MAY concentrate on what changed. Nonblocking findings do not force another round: the planner MAY defer them, reject them, or fix them with clarifications that need no new revision (section 4).
 
 Only the user MAY waive independent review for a specific change. Record the waiver as a decision; an agent never waives it for itself.
 
@@ -197,7 +201,7 @@ Every finding MUST be marked as fixed with a revision reference, rejected with a
 
 Update the current plan with resulting changes and open questions. Keep the review file as history, not a competing current specification. Preserve previous outcomes and add follow-up entries rather than erasing objections or approvals.
 
-A review outcome of `Ready for approval` is an agent assessment. It is not user approval. Stop repeating reviews when relevant findings have been resolved; more rounds are not a substitute for evidence.
+A review outcome of `Ready for approval` is an agent assessment. It is not user approval. Stop repeating reviews when the current revision set has been reviewed and its relevant findings are resolved; more rounds are not a substitute for evidence.
 
 ## 6. Lifecycle and approval
 
@@ -206,7 +210,7 @@ The `Status` line in `plan.md` is the only status of a change. Use exactly one o
 | Status | Meaning |
 | --- | --- |
 | Draft | Investigation, planning, questions, or review are underway. |
-| Ready for approval | Independent review is done. Blocking topics and review findings are resolved, or a proposed partial scope is explicitly identified. |
+| Ready for approval | Independent review of the current revision set is done, or the user waived it. Blocking topics and review findings are resolved, or a proposed partial scope is explicitly identified. |
 | Approved | The user authorized implementation of identified revisions and scope. |
 | Implementing | Authorized work is in progress. |
 | Ready for acceptance | Implementation and verification results are documented for user review. |
@@ -220,7 +224,7 @@ Statuses MAY move backwards when new evidence requires replanning. If blocked, k
 
 When asking for approval, the agent MUST present in conversation:
 
-- the revision or revision set, and the commit that holds it;
+- the revision or revision set, the commit that holds it, and the review round or waiver that covers it;
 - every topic still `Assumed`, with the default chosen;
 - review findings that were rejected or deferred, and a waived review if there was one;
 - the proposed scope, when it is partial.
@@ -264,19 +268,78 @@ At the start of a session:
 2. Locate the selected change and its coordinating record or supplied handoff. If multiple changes are plausible and context does not resolve the choice, ask which one applies. Plans that predate this workflow, as named in `AGENTS.md`, are history and not change records: read them for context, but do not resume, convert or update them as tracked changes unless the user asks.
 3. Read user input when present, overall and relevant scoped plans, review decisions, and implementation progress. Establish approved revisions, unresolved questions and the next authorized step.
 4. Compare the recorded state with the actual working tree and available code/commit/test evidence. Do not overwrite unrelated work or assume old verification still covers changed code.
-5. Continue within existing authorization. If blocked, ask only for the missing decision and continue independent authorized work where possible.
+5. If an orchestrated cycle was interrupted, read and follow `change-flow/recovery.md` before starting any session.
+6. Continue within existing authorization. If blocked, ask only for the missing decision and continue independent authorized work where possible.
 
-Before overwriting a mixed-authorship file, re-read it if another actor may have changed it. Reconcile concurrent edits rather than replace them. With several agents, agree ownership of plan files and use one coordinating writer for shared records; do not start multiple writers on the same file without coordination. This workflow does not itself require launching subagents.
+Before overwriting a mixed-authorship file, re-read it if another actor may have changed it. Reconcile concurrent edits rather than replace them. With several agents, agree ownership of plan files and use one coordinating writer for shared records; do not start multiple writers on the same file without coordination. This workflow does not itself require launching subagents; section 9 describes how to offer it.
 
 Conversation is the interface for questions and progress; the files are the durable record. Updates SHOULD state what changed, what needs a decision, and what happens next. Refer to stable question, finding and acceptance IDs. Do not require the user to inspect files to discover a blocking question.
 
-## 9. Companion files
+## 9. Orchestrated cycles
+
+An orchestrator is an agent session that runs the cycles of this workflow for the user: it starts the planner, reviewer and implementer sessions, briefs them, waits for them, checks their results and reports to the user. It can carry the plan, review and fix loop of section 5 up to the approval request, and the implementation and verification of section 7 up to the acceptance request. Orchestration changes who launches the sessions, not the rules. Every role keeps the requirements of its section, and each reviewer is still a fresh session on a different model from the planner.
+
+### Suggestion and consent
+
+The agent SHOULD suggest orchestration when it would spare the user from relaying work between sessions: at the latest when a plan revision is first ready for review, and in the approval request if implementation has not been covered. The suggestion names the orchestration tool, the agent tools, models and effort it proposes for each role, the phases it would cover, when it would stop, including a limit on review rounds (four unless the user chooses otherwise), and the expected time and usage where known.
+
+The agent MUST NOT start orchestrated sessions until the user clearly asks for it, either in the request itself ("plan CHG-012 and run the review loop in Rex") or by confirming the suggestion. Silence, an agent recommendation and a general expression of interest are not consent. Consent covers the phases and the tool the user agreed to: orchestrating another phase needs its own confirmation, which MAY be asked in the same message as the approval request. Consent lasts for the conversation in which it was given; a resumed session asks again unless the user's request says to continue. It is not a plan decision and needs no decision ID. The user MAY stop orchestration at any time.
+
+### Tool choice
+
+Use the first of these that is available, unless the user chooses otherwise:
+
+1. Rex, through its `rex` skill and CLI.
+2. herdr, through its `herdr` skill and CLI, when the agent runs inside herdr.
+3. The agent tool's built-in subagents, or another available way to run an agent session, such as a headless agent command.
+
+Tools that show each agent in its own tab or pane come first because the user can watch and interrupt them.
+
+### Agents, models and effort
+
+Before the first session is started, the user names or confirms the agent tools to use, such as Codex, Claude Code, Mistral Vibe or Antigravity CLI. The agent proposes them from the tools installed on the machine and the preferences recorded in `AGENTS.md`, together with the role assignment, as part of the suggestion. The orchestrator MUST NOT start a session in an agent tool the user has not named or confirmed. Within the confirmed tools, it chooses the model and effort for each session by the rules below without asking again, and tells the user when it departs from the proposed assignment.
+
+Choose model and effort by the role and the difficulty of the task:
+
+| Role | Model tier | Effort |
+| --- | --- | --- |
+| Plan review | Mid to high | High |
+| Planning | Mid to high | Medium; high for cross-repository, contract or migration work |
+| Implementation and fixes | Low to mid | Low to medium; never the highest |
+| Code review | Mid to high | Medium to high |
+| Research, summaries, mechanical edits | Low | Low |
+
+- Coding sessions MUST NOT use the highest or most expensive model tier of a tool, unless the user asks for it for a specific task.
+- Raise the tier or effort for ambiguity, shared contracts, migrations, security, concurrency and changes that are hard to reverse. Lower it for well-specified, local and reversible work. When a session fails for lack of capability, raise one step and run again; do not start every task at the top.
+- Prefer a reviewer from a different provider than the planner when one is confirmed: a different model family finds more blind spots than a sibling model.
+- Weigh the usage limits left in each tool, and spread work across the confirmed tools when one is close to its limit. A model that is unavailable or rate-limited is reported to the user, not silently replaced.
+- Record the tool, model and effort that actually ran wherever the record names a model, such as the `Planner` header line and the review round.
+
+A tool's tiers follow its own model list and pricing. When the tier of a model is unclear, ask the user. A repository MAY record its preferred tools and their tier mapping in its `AGENTS.md` section.
+
+### The orchestrator's limits
+
+- The orchestrator talks to the user. It relays blocking questions, findings and approval requests, and records and commits the user's decisions and the status changes that follow from them. User-owned topics, approvals, acceptance and review waivers stay with the user; neither the orchestrator nor a session it started decides them.
+- It never reviews a plan it wrote, and never lets a reviewer continue or inherit the planner's conversation.
+- It starts a reviewer only on a committed revision, after checking the commit, and starts a new reviewer for every round.
+- It checks each result in the repository rather than trusting the agent's report, including the model that actually ran. A round that ran on the planner's model does not count as a review.
+- It stops and asks the user when the loop is not converging: when blocking findings have not decreased for two rounds, or new blocking findings come from wording added in the previous revision. It does the same when the agreed limit on review rounds is reached with blocking findings or an unreviewed revision left, counting the rounds from before an interruption, and starts no further reviewer until the user answers. It offers to simplify the plan and review again (usually the best option), to fix the remaining findings and request approval without another review, or to keep cycling. Fixing without another review is a waiver of review for the changed revision: only the user can choose it, and it is recorded as a decision (section 5) and listed in the approval request (section 6).
+- It grants the sessions it starts no more authority than it has. Publishing, pushing, merging and deploying follow section 6. It keeps the tabs and panes it opens few and grouped by task, and closes every session it started, in any tool, when it is no longer needed, keeping only those it can reuse soon.
+- It keeps a small local register of the sessions it starts, so that they can be found again. The register is never committed and never replaces the change record.
+- After an interruption, it restores the state from the change record, git, the register and the sessions that are still there. It verifies that a session belongs to this change and repository before it takes over or closes it, and it does not replace a session or remove its output without evidence, from the host that ran it, that the session has stopped. For a `Deferred`, `Cancelled` or `Complete` change it only cleans up.
+
+`change-flow/orchestration.md` gives the roles, briefs, commands for each tool, and the checks after every run. `change-flow/recovery.md` describes how to resume an interrupted cycle, and `change-flow/remote-sessions.md` how to run sessions on another machine.
+
+## 10. Companion files
 
 These live in the `change-flow/` folder next to this document.
 
 | File | Use |
 | --- | --- |
 | `multi-repo.md` | Coordinating repository, scoped plans and handoffs. MUST be read for a change that spans repositories or arrives as a handoff. |
+| `orchestration.md` | Roles, briefs, tool commands and checks for orchestrated cycles (section 9). Read before suggesting or running one. |
+| `recovery.md` | Resuming an interrupted orchestrated cycle. Read before starting, taking over or closing a session after an interruption. |
+| `remote-sessions.md` | Running sessions on another machine: checkout, brief, results and cleanup. Read before proposing one. |
 | `templates/plan.md`, `templates/review.md`, `templates/implementation.md` | Starting structure for the agent-owned files. |
 | `templates/scoped-plan.md` | One per repository in a multi-repository change. |
 | `templates/input.md` | For the human to copy or adapt. Agents MUST NOT write it into a change's `input.md`. |
