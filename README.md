@@ -9,6 +9,8 @@ A workflow for coherent application changes carried out with agents: the user's 
 | `change-flow.md` | Every tracked change. The core specification. |
 | `change-flow/multi-repo.md` | The change spans repositories or arrives as a handoff. |
 | `change-flow/orchestration.md` | An agent suggests or runs orchestrated planning, review and implementation cycles. |
+| `change-flow/recovery.md` | An orchestrated cycle was interrupted. |
+| `change-flow/remote-sessions.md` | A session should run on another machine. |
 | `change-flow/templates/` | A change file is created. Copied, not read as rules. |
 | `README.md` | Once per repository, to adopt the workflow. Not copied. |
 

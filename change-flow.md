@@ -13,7 +13,7 @@ Sections 1, 2 and 8 apply to every session. Then read by role:
 | Implementer | 6, 7 |
 | Orchestrator | 3, 5, 6, 9 |
 
-Read `change-flow/multi-repo.md` as well when the change spans repositories or reaches you as a handoff. Read section 9 and `change-flow/orchestration.md` before suggesting or running an orchestrated cycle. Start files from `change-flow/templates/`; do not write their structure from memory.
+Read `change-flow/multi-repo.md` as well when the change spans repositories or reaches you as a handoff. Read section 9 and `change-flow/orchestration.md` before suggesting or running an orchestrated cycle, and the two files it names only when they apply. Start files from `change-flow/templates/`; do not write their structure from memory.
 
 ## Contents
 
@@ -268,7 +268,7 @@ At the start of a session:
 2. Locate the selected change and its coordinating record or supplied handoff. If multiple changes are plausible and context does not resolve the choice, ask which one applies. Plans that predate this workflow, as named in `AGENTS.md`, are history and not change records: read them for context, but do not resume, convert or update them as tracked changes unless the user asks.
 3. Read user input when present, overall and relevant scoped plans, review decisions, and implementation progress. Establish approved revisions, unresolved questions and the next authorized step.
 4. Compare the recorded state with the actual working tree and available code/commit/test evidence. Do not overwrite unrelated work or assume old verification still covers changed code.
-5. If an orchestrated cycle was interrupted, follow "Resuming an interrupted cycle" in `change-flow/orchestration.md` before starting any session.
+5. If an orchestrated cycle was interrupted, read and follow `change-flow/recovery.md` before starting any session.
 6. Continue within existing authorization. If blocked, ask only for the missing decision and continue independent authorized work where possible.
 
 Before overwriting a mixed-authorship file, re-read it if another actor may have changed it. Reconcile concurrent edits rather than replace them. With several agents, agree ownership of plan files and use one coordinating writer for shared records; do not start multiple writers on the same file without coordination. This workflow does not itself require launching subagents; section 9 describes how to offer it.
@@ -328,7 +328,7 @@ A tool's tiers follow its own model list and pricing. When the tier of a model i
 - It keeps a small local register of the sessions it starts, so that they can be found again. The register is never committed and never replaces the change record.
 - After an interruption, it restores the state from the change record, git, the register and the sessions that are still there. It verifies that a session belongs to this change and repository before it takes over or closes it, and it does not replace a session or remove its output without evidence, from the host that ran it, that the session has stopped. For a `Deferred`, `Cancelled` or `Complete` change it only cleans up.
 
-`change-flow/orchestration.md` gives the roles, briefs, commands for each tool, the checks after every run, and how to resume an interrupted cycle.
+`change-flow/orchestration.md` gives the roles, briefs, commands for each tool, and the checks after every run. `change-flow/recovery.md` describes how to resume an interrupted cycle, and `change-flow/remote-sessions.md` how to run sessions on another machine.
 
 ## 10. Companion files
 
@@ -338,6 +338,8 @@ These live in the `change-flow/` folder next to this document.
 | --- | --- |
 | `multi-repo.md` | Coordinating repository, scoped plans and handoffs. MUST be read for a change that spans repositories or arrives as a handoff. |
 | `orchestration.md` | Roles, briefs, tool commands and checks for orchestrated cycles (section 9). Read before suggesting or running one. |
+| `recovery.md` | Resuming an interrupted orchestrated cycle. Read before starting, taking over or closing a session after an interruption. |
+| `remote-sessions.md` | Running sessions on another machine: checkout, brief, results and cleanup. Read before proposing one. |
 | `templates/plan.md`, `templates/review.md`, `templates/implementation.md` | Starting structure for the agent-owned files. |
 | `templates/scoped-plan.md` | One per repository in a multi-repository change. |
 | `templates/input.md` | For the human to copy or adapt. Agents MUST NOT write it into a change's `input.md`. |

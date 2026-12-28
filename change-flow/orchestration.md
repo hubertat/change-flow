@@ -1,6 +1,6 @@
 # Change Flow — Orchestrated cycles
 
-Companion to `change-flow.md`, which still applies in full; its section 9 holds the rules for orchestration. Read this file before suggesting orchestration and before running it. The commands below are examples: the installed tool's help and its agent skill take precedence over them.
+Companion to `change-flow.md`, which still applies in full; its section 9 holds the rules for orchestration. Read this file before suggesting orchestration and before running it. Two further files are read only when needed: `recovery.md` when a cycle was interrupted, and `remote-sessions.md` before proposing or running a session on another machine. The commands below are examples: the installed tool's help and its agent skill take precedence over them.
 
 ## Roles
 
@@ -129,62 +129,6 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" start "re
 - It only helps to find sessions. Status, findings and decisions stay in the change record, and what a tool reports now outranks the register.
 - Delete the file when the cycle is over and every session in it has ended.
 
-## Resuming an interrupted cycle
-
-A cycle can be cut off by a crash, a restart, a usage limit or a closed conversation. The change record and git hold what is done; the register, and the tabs and panes, show what was running.
-
-1. **Read the record.** `Status`, `Revision` and `Approved` in `plan.md`, the last round and its dispositions in `review.md`, `implementation.md`, `git log` and `git status`. Uncommitted record files are usually the work of the session that was cut off.
-2. **Find the sessions** in the register, then search the labels for any it misses, as shown for each tool below.
-3. **Verify that each one belongs to this cycle** before touching it. Its directory must be a worktree of the coordinating repository or of a repository participating in the change (compare `git rev-parse --path-format=absolute --git-common-dir`; on another host, compare the remote URL instead), and its task and revision must match the register, or its brief or output when it is not registered. Change IDs repeat across repositories, so a matching label is not enough. Leave alone what you cannot verify, and mention it to the user.
-4. **Tell the user** in one message what is done, which sessions you found and in what state, and the next step. In a new conversation, ask whether to continue, since consent does not carry over (section 9). If another orchestrator's session is still running, ask which one continues: two must not run the same cycle. The user's agreement lets you take over the sessions you listed.
-5. **Check that the change is active.** For these statuses, do not resume or start any work, whatever the tables below say:
-   - `Cancelled` or `Complete`: only clean up. Check and close the sessions that have stopped or are idle, ask the user before ending one that is still working, report uncommitted work, and delete the register once every session has ended.
-   - `Deferred`: clean up in the same way, but keep the register, which holds the round limit, and leave the change paused. Continue only when the user asks to take it up again; the status is then restored and committed by the role that owns it:
-     - No approval covers the current revision set: the planner sets `Draft`, or `Ready for approval` when its conditions are met.
-     - A recorded approval covers it: the orchestrator sets `Approved` when `implementation.md` and the branch show no work yet, `Implementing` when they do, or `Ready for acceptance` when the results are documented and checked. This restores the earlier state and needs no new approval, unless the user changed the scope.
-6. **Settle each session** before starting a new one:
-
-| Session | Action |
-| --- | --- |
-| Still working | Wait for it. Do not start a second session for the same task. |
-| Waiting for input | Read its output. If its task is done, check the result; if not, tell it to continue from the current files. |
-| Finished | Run the "Checks after every run". Record a round returned as text only if it is not in `review.md` yet ("Recording a round returned as text"). Then keep or close it. |
-| Stopped before finishing, with evidence | Planner or implementer: resume its conversation, or brief a new session to continue from the record and the uncommitted work. Reviewer: resume it only to finish the same round; otherwise remove its incomplete, uncommitted round and let the next table decide about a new reviewer. |
-| Not found, or no evidence that it stopped | Treat it as still writing. Do not replace it, and do not edit or remove its output. Look for it as below, then ask the user. |
-
-A session that cannot be found has not necessarily stopped: headless runs can outlive the conversation that launched them. Any of these is evidence that it stopped:
-
-- its tool says so: an exit status in Rex, a herdr pane back at its shell prompt, or a subagent or background task reported as finished;
-- on the host that ran it, its registered process is gone, or that PID now has a different start time;
-- that host has restarted since the session started, and the tool did not resume it;
-- the user confirms it.
-
-Check processes only on the registered host. A PID that is missing on this machine says nothing about a session on another one, and neither does a host that cannot be reached or a line without a host. If you cannot run commands there, rely on the tool's own exit report or ask the user.
-
-Silence, a missing label, an old timestamp and an unchanged file are not evidence. Without a registered process, list the agent processes working in the repository on the session's host and ask the user about any you cannot account for; they may be the user's own sessions, so never stop them yourself. Repeat this for each worktree and participating repository:
-
-```sh
-for pid in $(pgrep -f 'codex|claude|vibe|agy'); do
-  lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | grep -qF "n$repo" && ps -o pid=,lstart=,command= -p "$pid"
-done
-```
-
-Then continue with the first row that matches the record:
-
-| Record | Next step |
-| --- | --- |
-| `Cancelled`, `Complete` or `Deferred` | None: clean up only, as in step 5 |
-| `Approved` or `Implementing`, for the current revision set or its approved part | Implementer continues from `implementation.md` and the branch |
-| `Ready for acceptance` | Acceptance request |
-| Last round has findings without dispositions | Planner handles the round |
-| Current plan text not committed | Planner finishes and commits the revision |
-| No completed independent round on the current revision set, no recorded waiver for it, and the limit on review rounds is used up | Do not start a reviewer. Ask the user, with the options of section 9: simplify and review again, waive the review, or allow more rounds |
-| The same, with rounds left | Start the reviewer, even if every earlier finding has a disposition |
-| Blocking findings or topics left | Planner revises, or the user decides |
-| Otherwise | Approval request |
-
-Never discard uncommitted work whose origin is unclear; ask the user. Write briefs again if the scratch directory is gone. The limit on review rounds is the last one in the register, or four when none is recorded. Every completed round in `review.md` counts towards it, also those from before the interruption; an incomplete round that was removed does not.
-
 To make a conversation easy to resume, give it the same name as its labels where the tool allows it:
 
 | Tool | Name or ID at start | Resume |
@@ -221,18 +165,8 @@ rex window close "$window"                       # once no session in the tab is
 - Headless runs (`codex exec`, `claude -p`) suit reviewers, which must be fresh every round, and planner rounds that work from the record alone. Pass the permissions the role needs ("Permissions for headless runs").
 - A planner that should keep its context across rounds runs interactively, as above. Capture its pane to confirm the agent is waiting for input, then `rex send -b "$planner" "Read and carry out the task in <path>"` and `rex send-key -b "$planner" enter`. When no planner session is kept, the first reviewer opens the tab with `rex window new`.
 - A wait that runs out says nothing about the result. Check the process with `rex block call -b "$reviewer" process`, and capture the pane, before deciding anything.
-- The example is for this machine. For another host, follow "Running sessions on another machine"; adding `-S <host>` to it is not enough, because its paths are local.
+- The example is for this machine. For another host, follow `remote-sessions.md`; adding `-S <host>` to it is not enough, because its paths are local.
 - Register the block ID, and `.child.pid` from `rex block call -b "$block" process`.
-- To find a change's sessions after an interruption, use the registered block IDs, then search the labels for others. The search can match another repository: check `.child.cwd` in the `process` result. A finished pane no longer reports its directory, so if it is not registered, its output has to show the repository and revision. Without `SESSION`, `rex session inspect` covers your own Rex session; `rex ls --json` lists the others.
-
-  ```sh
-  rex session inspect --json | jq -r '.windows[] | .label as $tab | .layers[].blocks[]
-    | select("\($tab) \(.label)" | contains("CHG-012")) | [$tab, .label, .block_id] | @tsv'
-  rex block call -b "$block" process          # running program and its cwd, or last_exit
-  rex block call -b "$block" program_status   # for agents that report it: idle, working, done
-  ```
-
-- Panes and their programs keep running when the Rex app or the orchestrator's conversation closes. After a restart of the Rex server or the machine, Rex restores the tabs, panes and labels. An interactive Claude Code session comes back in its own conversation if `rex skill setup` installed the hook. Most other agents, including Codex, and all headless runs come back as a plain shell: they have stopped. Rex ends a pane's program when the pane is closed, but confirm it with the registered process when a pane is missing.
 - A pane opened with `--keep-open` accepts no input after its program exits, so it cannot be reused.
 - Closing a tab's last pane closes the tab. To replace the only pane, open the new one first.
 
@@ -259,57 +193,11 @@ herdr tab close "$tab"                        # once no session in the tab is ne
 ```
 
 - Start a new agent for every review round, with a name that includes the round. Do not reuse a reviewer from an earlier round.
-- The example is for this machine. For another one, follow "Running sessions on another machine"; adding `--machine <label>` to it is not enough, because its paths, IDs and `--current` are local.
-- To find a change's sessions after an interruption, run `herdr tab list`, `herdr pane list` and `herdr agent list`, and start from the registered pane IDs. Matches on the change ID in labels and agent names can come from another repository, so check the pane's `cwd`. `herdr agent get <name>` gives the state, and `herdr pane process-info --pane <id>` the processes to register. After a server restart, herdr resumes supported agents in their conversations by default (`resume_agents_on_restore`), if their herdr integration is installed (`herdr integration status`).
+- The example is for this machine. For another one, follow `remote-sessions.md`; adding `--machine <label>` to it is not enough, because its paths, IDs and `--current` are local.
 - A `blocked` state means the agent is showing a question or an approval prompt. Read it. Answer only prompts that are clearly inside what the user authorized, and ask the user about anything else.
 - `agent_not_ready` at startup usually means an update or folder-trust dialog. Read the pane before prompting.
 - A timeout or `agent_prompt_stalled` does not prove that the prompt was lost. Read the pane before sending it again.
 - `herdr agent start --kind` accepts only the agent kinds herdr recognizes; `herdr agent` lists them. Mistral Vibe is not among them at the time of writing. Run such a tool as an ordinary command in its own pane, preferably headless (`herdr pane run "$pane" "vibe --prompt-file $brief"`), and follow it with `herdr pane wait-output` and `herdr pane read`. herdr reports no agent state for it.
-
-## Running sessions on another machine
-
-Use another machine only when the user names it or agrees to it in the suggestion, including what is copied there. Its files, tools, logins and paths are its own, so nothing from the local examples carries over:
-
-- **Checkout.** Find the repository on that host and compare its remote URL. Give each session its own worktree at the exact commit, so that the user's checkout there stays as it is. If the commit is missing, it has to be fetched on that host, which may need a push first: section 6 applies. Do not copy uncommitted work instead.
-- **Brief.** Write it with the paths of that host, and deliver it: copy the file, or send its text as the prompt. A local path means nothing there.
-- **Result of a review.** The reviewer returns its round as text and does not write `review.md`, since a copy on that host is not the change record. The orchestrator fetches the text, checks the revision, commit and model it names, and adds it unchanged to `review.md` in the coordinating repository ("Recording a round returned as text"), before it closes the session or removes any files there.
-- **Result of an implementation.** The implementer commits to the change's branch in its worktree. The commits come back through git, by a push the user has authorized or a fetch from that host. Its progress notes come back as text, as for a reviewer. Run the checks after every run on the commits you received.
-- **Planner.** Keep it on the machine that holds the coordinating repository.
-- **Attempts.** Give every attempt its own new directory for the worktree, brief and result, and never reuse one for a retry. Before launching, register the host and that directory in the `start` line. After an interruption, fetch a finished result before starting anything again.
-- **Cleanup.** Remove an attempt's worktree and files once its result is in the record. Keep a failed attempt until there is evidence that it stopped, its output and any changes or commits in its worktree have been checked, and the outcome is in its `ended` line; then remove it too. A retry does not have to wait for the removal, only for the evidence that the earlier attempt stopped.
-
-Rex, with a reviewer on `devbox`:
-
-```sh
-host=devbox; rev=4f2a9c1
-attempt=shop-chg-012-review-2-$(date -u +%Y%m%dT%H%M%SZ)   # new for every attempt, also a retry
-job=.cache/change-flow/$attempt                            # relative to the home directory there
-# Register `start` with this host and directory now.
-session=$(rex -S "$host" new "shop CHG-012" --json | jq -er '.session_id') || exit
-
-rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "mkdir -p \"\$HOME/$job\"" || exit
-rex -S "$host" cp -s "$session" "$brief" ":$job/brief.md" || exit
-
-# Stops with an error if the checkout or the commit is missing there.
-created=$(rex -S "$host" run -s "$session" --label "review 2 of r3" --keep-open --focus=false --json -- sh -c "
-  job=\"\$HOME/$job\"
-  git -C \"\$HOME/code/shop\" worktree add --detach \"\$job/tree\" $rev && cd \"\$job/tree\" &&
-  exec codex exec -m <reviewer-model> -c model_reasoning_effort=high -s read-only -o \"\$job/result.md\" - < \"\$job/brief.md\"") || exit
-reviewer=$(printf '%s' "$created" | jq -er '.block_ids[0]')
-
-rex -S "$host" wait -s "$session" "$reviewer" --for 20m --json &&
-  rex -S "$host" cp -s "$session" ":$job/result.md" "/path/to/scratch/$attempt-result.md"
-
-# Once the round is recorded, or a failed attempt is accounted for:
-rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "
-  git -C \"\$HOME/code/shop\" worktree remove \"\$HOME/$job/tree\" && rm -r \"\$HOME/$job\""
-```
-
-`git worktree remove` refuses when the worktree has uncommitted changes. Look at them before deciding; do not add `--force` by default.
-
-Always pass `-s`, since your own pane does not exist on that host, and change directory inside the command: `-c` with a missing directory starts in the home directory without an error.
-
-herdr has no file copy. Create the tab with `--machine <label>`, `--workspace` and the `--cwd` of a worktree on that machine, using IDs listed there. Send the brief as text (`herdr --machine <label> agent prompt <name> "$(cat "$brief")" --wait`), and read the result with `agent read`. If the output is cut off, ask the agent to write it to a file outside the worktree and copy that with the user's usual tool, such as `scp`.
 
 ## Built-in subagents and other tools
 
