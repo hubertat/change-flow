@@ -18,7 +18,7 @@ Planner: <agent tool, model, effort>
 <!-- Include exclusions, consequential choices, and alternatives as relevant. -->
 
 ## Implementation steps and dependencies
-<!-- Multiple repositories: add the repository table described in multi-repo.md. -->
+<!-- Multiple repositories: add the repository table described in the skill's multi-repo reference. -->
 
 ## Acceptance and verification
 <!-- AC1: Observable criterion — verification method and responsible verifier. -->

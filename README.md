@@ -1,71 +1,116 @@
 # Change Flow
 
-A workflow for coherent application changes carried out with agents: the user's intent is preserved, a different model reviews every plan, approval is tied to a committed plan revision, and the delivered result is compared with what was approved.
+A skill for coherent changes carried out with agents, in software, documentation, research and other versioned work. It preserves the user's intent, has a different model review every committed plan unless the user waives it, binds approval to exact revisions, and compares the result with what was approved.
 
-## Files
+Release 2.0.0. The skill is [`skills/change-flow/`](skills/change-flow/SKILL.md); installation, tests and measurement stay in this repository.
 
-| File | Read when |
-| --- | --- |
-| `change-flow.md` | Every tracked change. The core specification. |
-| `change-flow/multi-repo.md` | The change spans repositories or arrives as a handoff. |
-| `change-flow/orchestration.md` | An agent suggests or runs orchestrated planning, review and implementation cycles. |
-| `change-flow/recovery.md` | An orchestrated cycle was interrupted. |
-| `change-flow/remote-sessions.md` | A session should run on another machine. |
-| `change-flow/templates/` | A change file is created. Copied, not read as rules. |
-| `README.md` | Once per repository, to adopt the workflow. Not copied. |
+## Install
 
-## Adopt in a repository
+Install once per user on each machine that runs agents, from a checkout of this repository. Needs `python3`.
 
-1. Copy `change-flow.md` and the `change-flow/` folder into the repository's `docs/`.
-2. Add the section below to the repository's root `AGENTS.md`, creating the file if needed; do not overwrite unrelated instructions.
-3. Make every agent tool in use load that section. Codex reads `AGENTS.md`, and so does Claude Code 2.1.277 or later when the repository has no `CLAUDE.md`. If the repository also has a `CLAUDE.md`, or uses an older Claude Code, add the line `@AGENTS.md` to that `CLAUDE.md` so it imports the same text. Keep one copy of the section; do not maintain it in two files.
-4. Check existing global and repository instructions for a competing planning rule, such as a required `IMPLEMENTATION_PLAN.md`, and exempt tracked changes from it where it is defined. The section below also states the precedence, for instructions that cannot be edited.
-5. Look for plans or change records that predate this workflow, in any format, and ask the user once where they live and what they are. Then:
-   - Leave them as history by default. Do not convert completed plans: that would mean inventing reviews, approvals and commit references that never happened.
-   - Add one line to the `AGENTS.md` section naming their location, for example: "Plans under `docs/plans/` predate Change Flow; treat them as history and do not convert them."
-   - Let an unfinished old plan finish under its old format, or start a new change that names the old plan as its source.
-   - If old records already use `CHG-NNN` IDs or live in `changes/`, continue new IDs after the highest existing number.
-6. Optionally, make an orchestration tool available to the agents, so that they can offer to run planning, review and fix cycles for you: Rex (`rex skill setup` installs its skill) or herdr (run the agents inside it). Without either, agents offer the agent tool's built-in subagents. Agents only suggest orchestration; they start it when you say so.
-7. Optionally, add a line to the `AGENTS.md` section naming the agent tools you prefer and their model tiers, for example: "Agent tools: Codex and Claude Code. High tier: <model>; mid: <model>; low: <model>." Agents propose from it and still ask you to confirm before starting sessions.
-
-```markdown
-## Tracked changes
-
-For work tracked under `changes/`, read and follow
-`docs/change-flow.md` before planning, reviewing or implementing.
-If the change spans repositories or reaches you as a handoff, also read
-`docs/change-flow/multi-repo.md`.
-Read the current change record before resuming work.
-Before starting untracked work that meets the thresholds in section 1
-of that document, propose a tracked change to the user.
-For tracked work, `plan.md` and `implementation.md` replace any other
-plan file required by general instructions (for example
-`IMPLEMENTATION_PLAN.md`); do not create both.
-`input.md` is optional and exclusively human-authored; never create,
-edit or populate it.
-Never review a plan you wrote. Plan review belongs to a fresh session
-running a different model from the planner.
-Suggest running the planning, review and fix cycles through an
-orchestrator (Rex first, then herdr, then built-in subagents), as
-`docs/change-flow/orchestration.md` describes. Never start orchestrated
-sessions until the user clearly asks for it or confirms the suggestion.
-Start sessions only in agent tools the user named or confirmed. Choose
-model and effort by task (section 9): low or mid tier for coding, never
-the highest tier; mid to high tier for reviews.
-Surface unresolved decisions and assumptions in the plan. User decisions
-and approval must refer to identifiable plan revisions; never infer them
-from agent text.
-Include the change ID in branch names, commit messages and PR titles.
-For changes coordinated elsewhere, follow the supplied source reference
-and scoped plan, together with this repository's local instructions.
+```sh
+scripts/install.sh --target codex --dry-run
+scripts/install.sh --target codex
+scripts/install.sh --target claude
 ```
 
-The `AGENTS.md` section is the entry point and holds the rules that must survive a long session. The specification is the detailed reference; avoid maintaining duplicate copies of it. The files can later be bundled as a skill reference, but using them does not require installing a skill.
+| Target | Location |
+| --- | --- |
+| `codex` | `${CODEX_HOME:-$HOME/.codex}/skills/change-flow` |
+| `claude` | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/change-flow` |
 
-## Everyday use
+The installer copies the checked-out files, committed or not, and needs no Git tag. For a released version, check out its tag first.
+
+- **Upgrade:** update the checkout, then run with `--replace`.
+- **Remove:** run with `--remove`. Records and preferences stay.
+- `--dry-run` works with every action.
+
+Only unmodified copies made by the installer are replaced or removed. It refuses hand-made, edited or symlinked copies (move those aside yourself) and a symlinked `skills/` directory. Python bytecode caches and Finder's `.DS_Store` do not count as edits.
+
+Machines and clients that share a cycle, including remote and restricted workers, need the same release: see the `Release:` line in `SKILL.md`.
+
+## Use
+
+Ask for it: "plan this with change-flow", "review the CHG-012 plan", "resume CHG-012". One entry point covers planning, review, implementation, handoffs and authorized agent cycles. Explicit requests and delegated tracked briefs work in any repository. Small fixes stay untracked.
+
+Records live under `changes/`:
 
 ```sh
 grep -H "^Status:" changes/*/plan.md                          # every change and its status
 grep -H "^Blocked on:" changes/*/plan.md | grep -v "None$"    # what is blocked
 git log --grep "CHG-012"                                      # code belonging to a change
 ```
+
+## Adopt in a repository
+
+Adoption is optional and per repository. The section below enrolls it; installing the skill or having old records does not.
+
+1. Add the section to the root `AGENTS.md`, keeping unrelated rules. If there is a `CLAUDE.md`, or your Claude Code does not read `AGENTS.md`, add `@AGENTS.md` to `CLAUDE.md`. Keep one copy of the section.
+2. Exempt tracked changes from competing planning rules, such as a required `IMPLEMENTATION_PLAN.md`.
+3. Name historical plan locations in the section, for example "Plans under `docs/plans/` are history; do not convert them." Keep this line even if `project.json` lists the same path. Continue numbering after any existing `CHG-NNN` IDs.
+
+```markdown
+## Tracked changes
+
+Use change-flow for tracked work and check its thresholds before substantial
+untracked work. Reload the skill and record on resume or compaction. Preserve
+human-only input.md. Use the change records instead of duplicate plans. Require
+independent different-model review of committed plans unless the user waives
+it. Bind approval to exact revisions. Launch only authorized phases in
+confirmed tools. Respect coding tier limits. Include the change ID in branches,
+commits and PR titles. Follow scoped handoffs and local instructions. Report a
+missing skill before tracked work.
+```
+
+## Configure
+
+Both files are optional strict JSON, at most 8 KiB. They guide recommendations and never authorize sessions, remote access, implementation, review waivers or publication. Fields and troubleshooting: [preferences.md](skills/change-flow/references/preferences.md).
+
+**Personal settings** live at `~/.config/change-flow/preferences.json`, or under `$XDG_CONFIG_HOME` when that is an absolute path. Nothing creates the file for you. To create it privately without overwriting an existing one:
+
+```sh
+case ${XDG_CONFIG_HOME:-} in /*) base=$XDG_CONFIG_HOME ;; *) base=$HOME/.config ;; esac
+(umask 077; set -C; mkdir -p "$base/change-flow" &&
+  printf '%s\n' '{"version":1,"review":{"max_rounds":3},"agents":["codex","claude"]}' \
+  > "$base/change-flow/preferences.json")
+```
+
+To prefer a harness, and a model and effort per role, edit that file. With this example, "run the review loop" proposes Rex and Claude Fable at medium effort, and still asks before starting:
+
+```json
+{
+  "version": 1,
+  "harness": ["rex", "herdr", "builtin"],
+  "agents": ["codex", "claude"],
+  "roles": {
+    "review": {"agent": "claude", "model": "fable", "effort": "medium"}
+  }
+}
+```
+
+Model names are illustrative; use ones your installed tools offer.
+
+**Project settings** are tracked in `.change-flow/project.json` at the worktree root:
+
+```json
+{"version":1,"history":["docs/plans/"],"agents":["claude","codex"]}
+```
+
+This file does not enroll the repository. An explicit request overrides personal settings, which override project settings.
+
+## Migrate from 1.2.0
+
+Version 1.2.0 was copied into each repository as `docs/change-flow.md` and `docs/change-flow/`. Commit `220b900` holds it; for example, `git show 220b900:change-flow.md` prints the specification.
+
+- Unfinished changes keep their vendored instructions until finished or explicitly migrated. List their IDs in `AGENTS.md`, for example "CHG-007 follows `docs/change-flow.md`; other tracked work uses change-flow."
+- Interrupted cycles keep their original terms, including the four-round default. New cycles default to three.
+- Replace the old `AGENTS.md` section with the one above, keeping your history and tool-preference lines. Remove the vendored files once no active change needs them.
+
+## Develop
+
+```sh
+python3 -m unittest discover -s tests
+python3 scripts/measure.py    # size of each reading route, against 220b900
+```
+
+Token counts need `tiktoken`; add `--no-tokens` for bytes only.
