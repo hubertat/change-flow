@@ -11,7 +11,7 @@ Use another machine only when the user names it or agrees to it in the suggestio
 - **Result of a review.** The reviewer returns its round as text and does not write `review.md`, since a copy on that host is not the change record. The orchestrator fetches the text, checks the revision, commit and model it names, and adds it unchanged to `review.md` in the coordinating repository ("Recording a round returned as text" in `orchestration.md`), before it closes the session or removes any files there.
 - **Result of an implementation.** The implementer commits to the change's branch in its worktree. The commits come back through git, by a push the user has authorized or a fetch from that host. Its progress notes come back as text, as for a reviewer. Run the "Checks after every run" in `orchestration.md` on the commits you received.
 - **Planner.** Keep it on the machine that holds the coordinating repository.
-- **Attempts.** Give every attempt its own new directory for the worktree, brief and result, and never reuse one for a retry. Before launching, register the host and that directory in the `start` line. After an interruption, fetch a finished result before starting anything again.
+- **Attempts.** Give every attempt its own new directory for the worktree, brief and result, and never reuse one for a retry. Create it so that an existing one is an error, and register it with the host before launching. After an interruption, fetch a finished result before starting anything again.
 - **Cleanup.** Remove an attempt's worktree and files once its result is in the record. Keep a failed attempt until there is evidence that it stopped, its output and any changes or commits in its worktree have been checked, and the outcome is in its `ended` line; then remove it too. A retry does not have to wait for the removal, only for the evidence that the earlier attempt stopped.
 
 ## Rex
@@ -20,12 +20,13 @@ With a reviewer on `devbox`:
 
 ```sh
 host=devbox; rev=4f2a9c1
-attempt=shop-chg-012-review-2-$(date -u +%Y%m%dT%H%M%SZ)   # new for every attempt, also a retry
-job=.cache/change-flow/$attempt                            # relative to the home directory there
-# Register `start` with this host and directory now.
+attempt=shop-chg-012-review-2-$(date -u +%Y%m%dT%H%M%SZ)
+job=.cache/change-flow/$attempt      # relative to the home directory there
 session=$(rex -S "$host" new "shop CHG-012" --json | jq -er '.session_id') || exit
 
-rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "mkdir -p \"\$HOME/$job\"" || exit
+rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "
+  mkdir -p \"\$HOME/.cache/change-flow\" && mkdir \"\$HOME/$job\"" || exit   # fails if the attempt exists
+# Register `start` with this host and directory now.
 rex -S "$host" cp -s "$session" "$brief" ":$job/brief.md" || exit
 
 # Stops with an error if the checkout or the commit is missing there.
@@ -37,13 +38,16 @@ reviewer=$(printf '%s' "$created" | jq -er '.block_ids[0]')
 
 rex -S "$host" wait -s "$session" "$reviewer" --for 20m --json &&
   rex -S "$host" cp -s "$session" ":$job/result.md" "/path/to/scratch/$attempt-result.md"
+```
 
-# Once the round is recorded, or a failed attempt is accounted for:
+A timeout or a failed copy leaves the attempt as it is. Clean up separately, only when the reviewer has stopped and its round is in `review.md` or its failure is in the register:
+
+```sh
 rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "
   git -C \"\$HOME/code/shop\" worktree remove \"\$HOME/$job/tree\" && rm -r \"\$HOME/$job\""
 ```
 
-`git worktree remove` refuses when the worktree has uncommitted changes. Look at them before deciding; do not add `--force` by default.
+If `git worktree remove` refuses because of uncommitted changes, look at them first; do not add `--force` by default.
 
 Always pass `-s`, since your own pane does not exist on that host, and change directory inside the command: `-c` with a missing directory starts in the home directory without an error.
 
