@@ -117,14 +117,15 @@ Keep one small local file per change, in the git directory of the coordinating r
 
 ```sh
 dir="$(git rev-parse --path-format=absolute --git-common-dir)/change-flow"; mkdir -p "$dir"
-# time, event, task, revision @ commit, tool and model, directory, place, process, conversation
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" start "review 2" "r3 @ 4f2a9c1" "codex <model>" \
-  "$repo" - - - >> "$dir/CHG-012.tsv"
+# time, event, task, revision @ commit, tool and model, host, directory, place, process, conversation
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" start "review 2" "r3 @ 4f2a9c1" "codex <model>" \
+  "$(hostname)" "$repo" - - - >> "$dir/CHG-012.tsv"
 ```
 
-- Only the orchestrator writes it, by appending lines. Its first line is about itself, so that another orchestrator can be recognized.
+- Only the orchestrator writes it, by appending lines. Its first line is about itself, so that another orchestrator can be recognized, and its task names the agreed limit on review rounds, such as `orchestrator, 4 rounds`. Append a new line when the user changes the limit.
 - Append `start` before launching a session, `running` once its IDs are known, and `ended` once it has stopped, with the outcome in place of the IDs. A `start` without a `running` line means that a session may exist: look for it.
-- *Place* is the Rex block ID, the herdr pane ID, or the subagent or background task ID. *Process* is the PID with its start time (`ps -o lstart= -p <pid>`), because PIDs are reused. *Conversation* is the agent tool's session name or ID. Write `-` for what is unknown.
+- *Host* is the machine that runs the session, not the one that runs the orchestrator. For a remote session, add how to reach it, such as `devbox (rex -S devbox)` or `devbox (herdr --machine devbox)`; for a cloud session, name the service. *Directory* and *process* are the ones on that host.
+- *Place* is the Rex block ID, the herdr pane ID, or the subagent or background task ID. *Process* is the PID with its start time (`ps -o lstart= -p <pid>`, run on the session's host), because PIDs are reused. *Conversation* is the agent tool's session name or ID. Write `-` for what is unknown.
 - It only helps to find sessions. Status, findings and decisions stay in the change record, and what a tool reports now outranks the register.
 - Delete the file when the cycle is over and every session in it has ended.
 
@@ -134,26 +135,31 @@ A cycle can be cut off by a crash, a restart, a usage limit or a closed conversa
 
 1. **Read the record.** `Status`, `Revision` and `Approved` in `plan.md`, the last round and its dispositions in `review.md`, `implementation.md`, `git log` and `git status`. Uncommitted record files are usually the work of the session that was cut off.
 2. **Find the sessions** in the register, then search the labels for any it misses, as shown for each tool below.
-3. **Verify that each one belongs to this cycle** before touching it. Its directory must be a worktree of the coordinating repository or of a repository participating in the change (compare `git rev-parse --path-format=absolute --git-common-dir`), and its task and revision must match the register, or its brief or output when it is not registered. Change IDs repeat across repositories, so a matching label is not enough. Leave alone what you cannot verify, and mention it to the user.
+3. **Verify that each one belongs to this cycle** before touching it. Its directory must be a worktree of the coordinating repository or of a repository participating in the change (compare `git rev-parse --path-format=absolute --git-common-dir`; on another host, compare the remote URL instead), and its task and revision must match the register, or its brief or output when it is not registered. Change IDs repeat across repositories, so a matching label is not enough. Leave alone what you cannot verify, and mention it to the user.
 4. **Tell the user** in one message what is done, which sessions you found and in what state, and the next step. In a new conversation, ask whether to continue, since consent does not carry over (section 9). If another orchestrator's session is still running, ask which one continues: two must not run the same cycle. The user's agreement lets you take over the sessions you listed.
-5. **Settle each session** before starting a new one:
+5. **Check that the change is active.** For these statuses, do not resume or start any work, whatever the tables below say:
+   - `Cancelled` or `Complete`: only clean up. Check and close the sessions that have stopped or are idle, ask the user before ending one that is still working, report uncommitted work, and delete the register once every session has ended.
+   - `Deferred`: clean up in the same way, but keep the register, which holds the round limit, and leave the change paused. Continue only when the user asks to take it up again; the planner then sets the status that fits the record.
+6. **Settle each session** before starting a new one:
 
 | Session | Action |
 | --- | --- |
 | Still working | Wait for it. Do not start a second session for the same task. |
 | Waiting for input | Read its output. If its task is done, check the result; if not, tell it to continue from the current files. |
 | Finished | Run the "Checks after every run", then keep or close it. |
-| Stopped before finishing, with evidence | Planner or implementer: resume its conversation, or brief a new session to continue from the record and the uncommitted work. Reviewer: resume it only to finish the same round; otherwise remove its incomplete, uncommitted round and start a new reviewer on the same revision. |
+| Stopped before finishing, with evidence | Planner or implementer: resume its conversation, or brief a new session to continue from the record and the uncommitted work. Reviewer: resume it only to finish the same round; otherwise remove its incomplete, uncommitted round and let the next table decide about a new reviewer. |
 | Not found, or no evidence that it stopped | Treat it as still writing. Do not replace it, and do not edit or remove its output. Look for it as below, then ask the user. |
 
 A session that cannot be found has not necessarily stopped: headless runs can outlive the conversation that launched them. Any of these is evidence that it stopped:
 
 - its tool says so: an exit status in Rex, a herdr pane back at its shell prompt, or a subagent or background task reported as finished;
-- its registered process is gone, or that PID now has a different start time;
-- the machine that ran it has restarted since it started, and the tool did not resume it;
+- on the host that ran it, its registered process is gone, or that PID now has a different start time;
+- that host has restarted since the session started, and the tool did not resume it;
 - the user confirms it.
 
-Silence, a missing label, an old timestamp and an unchanged file are not evidence. Without a registered process, list the agent processes working in the repository and ask the user about any you cannot account for; they may be the user's own sessions, so never stop them yourself. Repeat this for each worktree and participating repository:
+Check processes only on the registered host. A PID that is missing on this machine says nothing about a session on another one, and neither does a host that cannot be reached or a line without a host. If you cannot run commands there, rely on the tool's own exit report or ask the user.
+
+Silence, a missing label, an old timestamp and an unchanged file are not evidence. Without a registered process, list the agent processes working in the repository on the session's host and ask the user about any you cannot account for; they may be the user's own sessions, so never stop them yourself. Repeat this for each worktree and participating repository:
 
 ```sh
 for pid in $(pgrep -f 'codex|claude|vibe|agy'); do
@@ -165,15 +171,17 @@ Then continue with the first row that matches the record:
 
 | Record | Next step |
 | --- | --- |
+| `Cancelled`, `Complete` or `Deferred` | None: clean up only, as in step 5 |
 | `Approved` or `Implementing`, for the current revision set or its approved part | Implementer continues from `implementation.md` and the branch |
 | `Ready for acceptance` | Acceptance request |
 | Last round has findings without dispositions | Planner handles the round |
 | Current plan text not committed | Planner finishes and commits the revision |
-| No completed independent round on the current revision set, and no recorded waiver for it | Start the reviewer, even if every earlier finding has a disposition |
+| No completed independent round on the current revision set, no recorded waiver for it, and the limit on review rounds is used up | Do not start a reviewer. Ask the user, with the options of section 9: simplify and review again, waive the review, or allow more rounds |
+| The same, with rounds left | Start the reviewer, even if every earlier finding has a disposition |
 | Blocking findings or topics left | Planner revises, or the user decides |
 | Otherwise | Approval request |
 
-Never discard uncommitted work whose origin is unclear; ask the user. Write briefs again if the scratch directory is gone. Count the rounds already in `review.md` towards the round limit.
+Never discard uncommitted work whose origin is unclear; ask the user. Write briefs again if the scratch directory is gone. The limit on review rounds is the last one in the register, or four when none is recorded. Every completed round in `review.md` counts towards it, also those from before the interruption; an incomplete round that was removed does not.
 
 To make a conversation easy to resume, give it the same name as its labels where the tool allows it:
 
@@ -211,6 +219,7 @@ rex window close "$window"                       # once no session in the tab is
 - Headless runs (`codex exec`, `claude -p`) suit reviewers, which must be fresh every round, and planner rounds that work from the record alone. Pass the permissions the role needs ("Permissions for headless runs").
 - A planner that should keep its context across rounds runs interactively, as above. Capture its pane to confirm the agent is waiting for input, then `rex send -b "$planner" "Read and carry out the task in <path>"` and `rex send-key -b "$planner" enter`. When no planner session is kept, the first reviewer opens the tab with `rex window new`.
 - A wait that runs out says nothing about the result. Check the process with `rex block call -b "$reviewer" process`, and capture the pane, before deciding anything.
+- For a session on another host, put `-S <host>` before every command here, and register that host. The PIDs Rex returns are the ones on that host.
 - Register the block ID, and `.child.pid` from `rex block call -b "$block" process`.
 - To find a change's sessions after an interruption, use the registered block IDs, then search the labels for others. The search can match another repository: check `.child.cwd` in the `process` result. A finished pane no longer reports its directory, so if it is not registered, its output has to show the repository and revision. Without `SESSION`, `rex session inspect` covers your own Rex session; `rex ls --json` lists the others.
 
@@ -248,6 +257,7 @@ herdr tab close "$tab"                        # once no session in the tab is ne
 ```
 
 - Start a new agent for every review round, with a name that includes the round. Do not reuse a reviewer from an earlier round.
+- For a session on another machine, put `--machine <label>` before every command here, and register that machine as the host.
 - To find a change's sessions after an interruption, run `herdr tab list`, `herdr pane list` and `herdr agent list`, and start from the registered pane IDs. Matches on the change ID in labels and agent names can come from another repository, so check the pane's `cwd`. `herdr agent get <name>` gives the state, and `herdr pane process-info --pane <id>` the processes to register. After a server restart, herdr resumes supported agents in their conversations by default (`resume_agents_on_restore`), if their herdr integration is installed (`herdr integration status`).
 - A `blocked` state means the agent is showing a question or an approval prompt. Read it. Answer only prompts that are clearly inside what the user authorized, and ask the user about anything else.
 - `agent_not_ready` at startup usually means an update or folder-trust dialog. Read the pane before prompting.
@@ -257,7 +267,7 @@ herdr tab close "$tab"                        # once no session in the tab is ne
 ## Built-in subagents and other tools
 
 - Claude Code: launch the reviewer with the Agent tool, giving the brief as its prompt and a `model` other than the planner's. Do not use a fork for a reviewer, since a fork inherits the planning conversation and the model.
-- A headless command in a background shell: send its final message to a file outside the repository, for example `codex exec -o <file>`, and wait for the process to exit rather than polling. Register its PID and start time: it can outlive your conversation.
+- A headless command in a background shell: send its final message to a file outside the repository, for example `codex exec -o <file>`, and wait for the process to exit rather than polling. Register its host, PID and start time: it can outlive your conversation.
 - In the suggestion, tell the user that these agents run out of sight and that you will report each round.
 
 ## Checks after every run
