@@ -82,7 +82,7 @@ Start only after the user clearly says so, then repeat the agreed scope and tool
 Write each brief to a file outside the repository, for example the agent tool's scratch directory. Pass it on standard input to a headless run, or prompt an interactive agent with "Read and carry out the task in <path>". A brief names:
 
 - the role, and the sections of `change-flow.md` to read for it ("How to read this");
-- the change ID, its folder, the plan revision and the commit that holds it;
+- the change ID, its folder, the plan revision and the commit that holds it, and the round number for a reviewer;
 - the agent tool, model and effort the session should be running, so it can report what actually ran;
 - what it writes and where, and what it must not touch: other roles' files, `input.md`, the plans (for a reviewer), pushing, merging, approving;
 - how to finish: a last message that lists changed files and gives a one-line outcome, such as "Round 2: 1 blocking, 3 minor findings".
@@ -148,7 +148,7 @@ A cycle can be cut off by a crash, a restart, a usage limit or a closed conversa
 | --- | --- |
 | Still working | Wait for it. Do not start a second session for the same task. |
 | Waiting for input | Read its output. If its task is done, check the result; if not, tell it to continue from the current files. |
-| Finished | Run the "Checks after every run", then keep or close it. |
+| Finished | Run the "Checks after every run". Record a round returned as text only if it is not in `review.md` yet ("Recording a round returned as text"). Then keep or close it. |
 | Stopped before finishing, with evidence | Planner or implementer: resume its conversation, or brief a new session to continue from the record and the uncommitted work. Reviewer: resume it only to finish the same round; otherwise remove its incomplete, uncommitted round and let the next table decide about a new reviewer. |
 | Not found, or no evidence that it stopped | Treat it as still writing. Do not replace it, and do not edit or remove its output. Look for it as below, then ask the user. |
 
@@ -272,16 +272,19 @@ Use another machine only when the user names it or agrees to it in the suggestio
 
 - **Checkout.** Find the repository on that host and compare its remote URL. Give each session its own worktree at the exact commit, so that the user's checkout there stays as it is. If the commit is missing, it has to be fetched on that host, which may need a push first: section 6 applies. Do not copy uncommitted work instead.
 - **Brief.** Write it with the paths of that host, and deliver it: copy the file, or send its text as the prompt. A local path means nothing there.
-- **Result of a review.** The reviewer returns its round as text and does not write `review.md`, since a copy on that host is not the change record. The orchestrator fetches the text, checks the revision, commit and model it names, and adds it unchanged to `review.md` in the coordinating repository, before it closes the session or removes any files there.
+- **Result of a review.** The reviewer returns its round as text and does not write `review.md`, since a copy on that host is not the change record. The orchestrator fetches the text, checks the revision, commit and model it names, and adds it unchanged to `review.md` in the coordinating repository ("Recording a round returned as text"), before it closes the session or removes any files there.
 - **Result of an implementation.** The implementer commits to the change's branch in its worktree. The commits come back through git, by a push the user has authorized or a fetch from that host. Its progress notes come back as text, as for a reviewer. Run the checks after every run on the commits you received.
 - **Planner.** Keep it on the machine that holds the coordinating repository.
-- Register the host, the worktree there as the directory, and where the result will be written. After an interruption, fetch a finished result before starting anything again. Remove the worktree and the copied files once the result is in the record.
+- **Attempts.** Give every attempt its own new directory for the worktree, brief and result, and never reuse one for a retry. Before launching, register the host and that directory in the `start` line. After an interruption, fetch a finished result before starting anything again.
+- **Cleanup.** Remove an attempt's worktree and files once its result is in the record. Keep a failed attempt until there is evidence that it stopped, its output and any changes or commits in its worktree have been checked, and the outcome is in its `ended` line; then remove it too. A retry does not have to wait for the removal, only for the evidence that the earlier attempt stopped.
 
 Rex, with a reviewer on `devbox`:
 
 ```sh
 host=devbox; rev=4f2a9c1
-job=.cache/change-flow/shop-chg-012-review-2      # relative to the home directory there
+attempt=shop-chg-012-review-2-$(date -u +%Y%m%dT%H%M%SZ)   # new for every attempt, also a retry
+job=.cache/change-flow/$attempt                            # relative to the home directory there
+# Register `start` with this host and directory now.
 session=$(rex -S "$host" new "shop CHG-012" --json | jq -er '.session_id') || exit
 
 rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "mkdir -p \"\$HOME/$job\"" || exit
@@ -295,8 +298,14 @@ created=$(rex -S "$host" run -s "$session" --label "review 2 of r3" --keep-open 
 reviewer=$(printf '%s' "$created" | jq -er '.block_ids[0]')
 
 rex -S "$host" wait -s "$session" "$reviewer" --for 20m --json &&
-  rex -S "$host" cp -s "$session" ":$job/result.md" /path/to/scratch/chg-012-review-2-result.md
+  rex -S "$host" cp -s "$session" ":$job/result.md" "/path/to/scratch/$attempt-result.md"
+
+# Once the round is recorded, or a failed attempt is accounted for:
+rex -S "$host" run -s "$session" --focus=false --wait -- sh -c "
+  git -C \"\$HOME/code/shop\" worktree remove \"\$HOME/$job/tree\" && rm -r \"\$HOME/$job\""
 ```
+
+`git worktree remove` refuses when the worktree has uncommitted changes. Look at them before deciding; do not add `--force` by default.
 
 Always pass `-s`, since your own pane does not exist on that host, and change directory inside the command: `-c` with a missing directory starts in the home directory without an error.
 
@@ -316,6 +325,20 @@ Trust the repository, not the agent's last message:
 - `review.md` holds the new round, naming the right revision, commit and reviewer model.
 - The tool, model and effort that actually ran are the intended ones. Some agent tools switch to another model near a usage limit, and the change shows only in their header or status line. Record the model that ran. A round that ran on the planner's model does not count.
 - After a failed or partial run, do not launch the next session until the state is understood. Never launch a reviewer on an edit that failed or a revision that is not committed.
+
+## Recording a round returned as text
+
+This applies to every reviewer that returns its round instead of writing it: remote sessions, subagents and headless runs. A round must be recorded only once, also when the orchestrator was interrupted between recording it and cleaning up.
+
+1. Assign the round number before launching, name it in the brief and the register, and have the reviewer use it in its finding IDs (`R2-F1`). A retry of an attempt that left no complete round keeps the number.
+2. Before adding a result, look in `review.md`, including uncommitted changes, for a round with that number:
+   - **None:** add the result.
+   - **Same revision, commit, reviewer and findings:** it is already recorded, even if dispositions were added since. Do not add it again.
+   - **Same review, but cut off:** complete it from the result, and keep any dispositions.
+   - **A different review:** do not overwrite or renumber anything. Ask the user.
+3. Append `ended` to the register with the outcome `recorded as round 2`, then clean up. If that line is missing, repeat step 2 rather than assuming either way.
+
+The same revision and commit alone do not make a duplicate: a revision can be reviewed again on purpose, under a new number. Each round number counts once towards the limit on review rounds.
 
 ## Stopping
 
